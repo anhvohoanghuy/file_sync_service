@@ -15,6 +15,7 @@ import org.example.file_sync_service.file_context.domain.model.aggregate.SyncedF
 import org.example.file_sync_service.file_context.domain.model.enums.FileStatus;
 import org.example.file_sync_service.file_context.domain.repository.ISyncedFileDomainRepository;
 import org.example.file_sync_service.file_context.domain.service.IFileStorageService;
+import org.example.file_sync_service.file_context.infrastructure.cache.FileUploadRedisService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,7 @@ public class FileService {
   private final ISyncedFileDomainRepository fileRepository;
   private final IFileStorageService fileStorageService;
   private final MinioProperties minioProperties;
+  private final FileUploadRedisService fileUploadRedisService;
 
   /**
    * Khởi tạo một phiên upload multipart khi client yêu cầu tải file lên.
@@ -65,6 +67,7 @@ public class FileService {
     file.markInitiated();
 
     SyncedFile saved = fileRepository.save(file);
+    fileUploadRedisService.addOrRefreshUploadTimeout(saved.getId());
 
     return new UploadInitiationResponse(
         saved.getId(),
@@ -122,6 +125,8 @@ public class FileService {
       file.markUploading();
       fileRepository.save(file);
     }
+
+    fileUploadRedisService.addOrRefreshUploadTimeout(file.getId());
 
     return new UploadPartResponse(file.getId(), partNumber, etag, file.getStatus());
   }
@@ -183,6 +188,7 @@ public class FileService {
     file.completeUpload(size, actualChecksum);
     SyncedFile saved = fileRepository.save(file);
     fileStorageService.deleteParts(objectKey, partNumbers);
+    fileUploadRedisService.removeUploadTimeout(fileUploadId);
 
     return new UploadCompletionResponse(
         saved.getId(), saved.getObjectKey(), saved.getSize(), saved.getChecksum(),
@@ -218,6 +224,28 @@ public class FileService {
 
     file.markAborted();
     fileRepository.save(file);
+    fileUploadRedisService.removeUploadTimeout(fileUploadId);
+  }
+
+  /**
+   * Huỷ phiên upload khi key timeout tương ứng hết hạn trong Redis.
+   * @param fileUploadId định danh phiên upload đã timeout.
+   */
+  @Transactional
+  public void abortMultipartUploadTimeOut(UUID fileUploadId) {
+    if (fileUploadId == null) {
+      return;
+    }
+
+    fileRepository
+        .findById(fileUploadId)
+        .filter(file -> file.getStatus() != FileStatus.COMPLETED)
+        .filter(SyncedFile::isInProgress)
+        .ifPresent(
+            file -> {
+              file.markAborted();
+              fileRepository.save(file);
+            });
   }
 
   private SyncedFile requireOwnedUpload(UUID userId, UUID fileUploadId) {
