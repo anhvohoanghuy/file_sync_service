@@ -136,18 +136,28 @@ export function FileSyncClient() {
     throw new Error(error.message || `Yêu cầu thất bại (${response.status})`);
   }
 
+  async function stopRevokedSession(current:AuthSession){
+    // Compare the original session lineage; never clear another account logged in in a different tab.
+    if(!sameSession(tokensRef.current,current))return;
+    await removeSession(localStorage,navigator.locks,current,async()=>{});
+    if(sameSession(tokensRef.current,current)){
+      tokensRef.current=null;setTokens(null);setItems([]);setAuthError("Phiên đã bị thu hồi hoặc tài khoản bị khóa. Đồng bộ đã dừng.");
+    }
+  }
   async function refreshAccessToken(current: AuthTokens) {
-    const refreshed = await rotateSession(localStorage, navigator.locks, current, async latest => {
-      const response = await fetch(latest.backend + "/auth/refresh", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken: latest.refreshToken }), redirect: "error",
+    let terminal=false;
+    try{
+      const refreshed = await rotateSession(localStorage, navigator.locks, current, async latest => {
+        const response = await fetch(latest.backend + "/auth/refresh", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refreshToken: latest.refreshToken }), redirect: "error",
+        });
+        if(response.status===401||response.status===403)terminal=true;
+        return parseResponse<TokenPair>(response);
       });
-      return parseResponse<TokenPair>(response);
-    });
-    if (!sameSession(tokensRef.current, current)) throw new Error("Phiên đăng nhập đã thay đổi.");
-    setTokens(refreshed);
-    tokensRef.current = refreshed;
-    return refreshed;
+      if (!sameSession(tokensRef.current, current)) throw new Error("Phiên đăng nhập đã thay đổi.");
+      setTokens(refreshed);tokensRef.current=refreshed;return refreshed;
+    }catch(error){if(terminal)await stopRevokedSession(current);throw error;}
   }
 
   async function apiFetch(path: string, init: RequestInit = {}, allowRefresh = true, expectedSession?: AuthSession) {
@@ -176,6 +186,11 @@ export function FileSyncClient() {
       headers.set("Authorization", (refreshed.tokenType || "Bearer") + " " + refreshed.accessToken);
       response = await fetch(current.backend + path, { ...init, headers, redirect: "error" });
       ensureCurrent();
+    }
+    if(response.status===401){await stopRevokedSession(current);throw new Error("Phiên đã bị thu hồi.");}
+    if(response.status===403){
+      const reason=await response.clone().json().catch(()=>null);
+      if(reason?.code==="ACCOUNT_LOCKED"){await stopRevokedSession(current);throw new Error("Tài khoản bị khóa.");}
     }
     return response;
   }

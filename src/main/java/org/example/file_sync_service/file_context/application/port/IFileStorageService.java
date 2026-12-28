@@ -13,6 +13,8 @@ public interface IFileStorageService {
   void createEmpty(String objectKey);
   void deleteUploadParts(String objectKey);
   void deleteInvalidObject(String objectKey);
+  /** Permanently remove all object versions/delete markers for an exact owner prefix; verify empty or throw. */
+  void purgeUserObjects(java.util.UUID userId);
 
   /**
    * Lưu một phần (part) của phiên upload multipart.

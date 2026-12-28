@@ -8287,6 +8287,31 @@ function w() {
 			}
 		}
 	}
+	async function ge(e) {
+		let t = prompt("Yêu cầu xóa tài khoản " + e.email + ". Tài khoản bị khóa ngay; dữ liệu được giữ 30 ngày trước khi xóa vĩnh viễn. Nhập chính xác UUID để xác nhận:\n" + e.id);
+		if (t === e.id) {
+			de(!0);
+			try {
+				await te("users/" + e.id + "?confirm=" + encodeURIComponent(t), "DELETE"), await fe();
+			} catch (e) {
+				ae(e.message);
+			} finally {
+				de(!1);
+			}
+		}
+	}
+	async function _e(e) {
+		if (confirm("Hủy yêu cầu xóa " + e.email + "? Tài khoản vẫn bị khóa đến khi mở khóa riêng.")) {
+			de(!0);
+			try {
+				await te("users/" + e.id + "/cancel-delete", "POST"), await fe();
+			} catch (e) {
+				ae(e.message);
+			} finally {
+				de(!1);
+			}
+		}
+	}
 	return /* @__PURE__ */ (0, b.jsxs)("div", {
 		className: "shell",
 		children: [
@@ -8402,13 +8427,18 @@ function w() {
 									e.quotaBytes === null ? "∞" : S(e.quotaBytes),
 									/* @__PURE__ */ (0, b.jsxs)("small", { children: ["Đã giữ chỗ: ", S(e.reservedBytes)] })
 								] }),
-								/* @__PURE__ */ (0, b.jsx)("td", { children: /* @__PURE__ */ (0, b.jsx)(ne, {
-									tone: e.locked ? "red" : "green",
-									children: e.locked ? "Bị khóa" : "Đang hoạt động"
-								}) }),
+								/* @__PURE__ */ (0, b.jsxs)("td", { children: [
+									/* @__PURE__ */ (0, b.jsx)(ne, {
+										tone: e.locked ? "red" : "green",
+										children: e.lifecycleStatus === "DELETE_PENDING" ? "Chờ xóa" : e.lifecycleStatus === "PURGING" ? "Đang xóa" : e.locked ? "Bị khóa" : "Đang hoạt động"
+									}),
+									e.drainPending && /* @__PURE__ */ (0, b.jsx)("small", { children: "Đang dừng luồng" }),
+									e.purgeAfter && /* @__PURE__ */ (0, b.jsxs)("small", { children: ["Đến hạn: ", C(e.purgeAfter)] })
+								] }),
 								/* @__PURE__ */ (0, b.jsxs)("td", { children: [
 									/* @__PURE__ */ (0, b.jsx)("button", {
 										className: "secondary small",
+										disabled: e.lifecycleStatus === "DELETE_PENDING" || e.lifecycleStatus === "PURGING",
 										onClick: () => D(e),
 										children: "Chính sách"
 									}),
@@ -8418,6 +8448,18 @@ function w() {
 										disabled: E,
 										onClick: () => void he(e),
 										children: "Thu hồi phiên"
+									}),
+									" ",
+									e.lifecycleStatus === "DELETE_PENDING" ? /* @__PURE__ */ (0, b.jsx)("button", {
+										className: "secondary small",
+										disabled: E || e.drainPending || !e.purgeAfter || new Date(e.purgeAfter).getTime() <= Date.now(),
+										onClick: () => void _e(e),
+										children: "Hủy xóa"
+									}) : e.lifecycleStatus !== "PURGING" && /* @__PURE__ */ (0, b.jsx)("button", {
+										className: "secondary small danger",
+										disabled: E,
+										onClick: () => void ge(e),
+										children: "Yêu cầu xóa"
 									})
 								] })
 							] }, e.id)) })] }), !o?.rows.length && /* @__PURE__ */ (0, b.jsx)("div", {

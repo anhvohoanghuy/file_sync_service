@@ -16,9 +16,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class FileQueryService {
  private final ISyncedFileDomainRepository repository;
  private final IFileStorageService storage;
+ private final org.example.file_sync_service.identity_context.application.AccountTransfers transfers;
  @Transactional(readOnly=true) public List<FileMetadataResponse> list(UUID userId){requireOwner(userId);return repository.findAllByUserId(userId).stream().filter(f->f.isOwnedBy(userId)).sorted(Comparator.comparing(SyncedFile::getUpdatedAt).reversed()).map(FileQueryService::metadata).toList();}
  @Transactional(readOnly=true) public FileMetadataResponse get(UUID userId,UUID id){return metadata(owned(userId,id,false));}
- @Transactional(readOnly=true) public FileDownload download(UUID userId,UUID id){SyncedFile f=owned(userId,id,false);if(!f.isDownloadable())throw new AppException("FILE_NOT_AVAILABLE","File is not available for download",ErrorType.CONFLICT);String name=f.getRelativePath().substring(f.getRelativePath().lastIndexOf('/')+1);return new FileDownload(name,f.getSize(),storage.open(f.getObjectKey()));}
+ @Transactional(readOnly=true) public FileDownload download(UUID userId,UUID id){
+  var lease=transfers.enter(userId);
+  try{SyncedFile f=owned(userId,id,false);if(!f.isDownloadable())throw new AppException("FILE_NOT_AVAILABLE","File is not available for download",ErrorType.CONFLICT);
+   String name=f.getRelativePath().substring(f.getRelativePath().lastIndexOf('/')+1);return new FileDownload(name,f.getSize(),lease.wrap(storage.open(f.getObjectKey()),true));
+  }catch(RuntimeException failure){lease.close();throw failure;}
+ }
  private SyncedFile owned(UUID owner,UUID id,boolean write){requireOwner(owner);if(id==null)throw new AppException("FILE_NOT_FOUND","File not found",ErrorType.NOT_FOUND);return (write?repository.findByIdForUpdate(id):repository.findById(id)).filter(f->f.isOwnedBy(owner)).orElseThrow(()->new AppException("FILE_NOT_FOUND","File not found",ErrorType.NOT_FOUND));}
  @Transactional public void delete(UUID userId,UUID id){SyncedFile f=owned(userId,id,true);if(f.isInProgress())throw new AppException("UPLOAD_IN_PROGRESS","Abort the active upload before deleting it",ErrorType.CONFLICT);f.markDeleted();repository.save(f);}
  private static void requireOwner(UUID owner){if(owner==null)throw new AppException("UNAUTHENTICATED","Authentication is required",ErrorType.UNAUTHORIZED);}

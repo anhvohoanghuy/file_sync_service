@@ -50,6 +50,34 @@ public class MinioFileStorageService implements IFileStorageService {
     try{minioClient.putObject(PutObjectArgs.builder().bucket(bucketName()).object(objectKey).stream(new ByteArrayInputStream(new byte[0]),0L,-1L).contentType(OCTET_STREAM).build());}
     catch(Exception e){log.warn("Empty file creation failed",e);throw new AppException("UPLOAD_FAILED","Unable to store empty file",ErrorType.SERVICE_UNAVAILABLE);}
   }
+  @Override public void purgeUserObjects(java.util.UUID userId){
+    if(userId==null)throw new IllegalArgumentException("Owner UUID required");
+    String prefix=userId.toString()+"/";
+    try{
+      var versioning=minioClient.getBucketVersioning(io.minio.GetBucketVersioningArgs.builder().bucket(bucketName()).build()).status();
+      boolean versioned=versioning==io.minio.messages.VersioningConfiguration.Status.ENABLED||versioning==io.minio.messages.VersioningConfiguration.Status.SUSPENDED;
+      // Collect a bounded batch, then remove exact version IDs; repeat until a fresh listing is empty.
+      java.util.List<String> previous=java.util.List.of();
+      while(true){
+        var batch=new java.util.ArrayList<Item>();
+        for(Result<Item> result:minioClient.listObjects(ListObjectsArgs.builder().bucket(bucketName()).prefix(prefix).recursive(true).includeVersions(true).build())){
+          Item item=result.get();if(!item.objectName().startsWith(prefix))throw new IllegalStateException("Storage prefix mismatch");
+          if(!item.isDir())batch.add(item);if(batch.size()>=500)break;
+        }
+        if(batch.isEmpty())break;
+        var fingerprint=batch.stream().map(i->i.objectName()+"|"+i.versionId()).toList();
+        if(fingerprint.equals(previous))throw new IllegalStateException("Storage deletion made no progress");previous=fingerprint;
+        for(Item item:batch){
+          var remove=RemoveObjectArgs.builder().bucket(bucketName()).object(item.objectName());
+          if(item.versionId()!=null&&!item.versionId().isBlank())remove.versionId(item.versionId());else if(versioned)remove.versionId("null");
+          minioClient.removeObject(remove.build());
+        }
+      }
+      // Unversioned listing is an additional guard; never drop DB metadata if any live item remains.
+      for(Result<Item> result:minioClient.listObjects(ListObjectsArgs.builder().bucket(bucketName()).prefix(prefix).recursive(true).build()))
+        if(!result.get().isDir())throw new IllegalStateException("Storage prefix is not empty");
+    }catch(Exception e){throw new AppException("ACCOUNT_STORAGE_PURGE_FAILED","Account storage deletion not yet verified",ErrorType.SERVICE_UNAVAILABLE);}
+  }
   @Override public void deleteUploadParts(String objectKey){
     String prefix=objectKey+".parts/";
     try{for(Result<Item> item:minioClient.listObjects(ListObjectsArgs.builder().bucket(bucketName()).prefix(prefix).recursive(true).build())){String key=item.get().objectName();if(key.startsWith(prefix))removeBestEffort(key);}}

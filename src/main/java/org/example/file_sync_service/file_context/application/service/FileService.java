@@ -25,7 +25,11 @@ public class FileService {
  private final UploadOperationGate uploadGate;
  private final org.example.file_sync_service.file_context.application.port.PartReservationPort reservations;
  private final org.springframework.transaction.PlatformTransactionManager transactions;
- @Transactional public UploadInitiationResponse initiateMultipartUpload(UUID userId,String deviceId,UploadRequest request){
+ private final org.example.file_sync_service.identity_context.application.AccountTransfers transfers;
+ public UploadInitiationResponse initiateMultipartUpload(UUID userId,String deviceId,UploadRequest request){
+  try(var lease=transfers.enter(userId)){return tx().execute(ignored->{lease.check();return initiateInside(userId,deviceId,request);});}
+ }
+ private UploadInitiationResponse initiateInside(UUID userId,String deviceId,UploadRequest request){
   required(userId,"USER_ID_REQUIRED");
   if(deviceId==null||deviceId.isBlank()||deviceId.length()>128||deviceId.contains("/")||deviceId.contains("\\")||deviceId.chars().anyMatch(Character::isISOControl))throw bad("INVALID_DEVICE_ID","A valid device ID is required");
   if(request==null||request.size==null||request.size<0)throw bad("INVALID_FILE_SIZE","File size must be zero or positive");
@@ -44,7 +48,9 @@ public class FileService {
  public UploadPartResponse uploadPart(UUID userId,UUID id,int partNumber,InputStream data,long size){
   if(partNumber<1||partNumber>MAX_PARTS)throw bad("INVALID_PART_NUMBER","Part number must be between 1 and 10000");
   if(data==null||size<=0||size>64L*1024*1024)throw bad("INVALID_PART_DATA","Part data must be between 1 byte and 64 MiB");
+  try(var lease=transfers.enter(userId)){
   return uploadGate.part(id,partNumber,()->{
+   lease.check();
    SyncedFile file=tx().execute(ignored->{
     SyncedFile found=ownedForUpdate(userId,id);
     if(!found.isAcceptingParts())throw conflict("UPLOAD_NOT_ACCEPTING_PARTS","Upload session cannot accept parts in status "+found.getStatus());
@@ -54,21 +60,26 @@ public class FileService {
     return found;
    });
    timeout.addOrRefreshUploadTimeout(id);
-   String etag=fileStorageService.uploadPart(file.getObjectKey(),partNumber,data,size);
+   String etag=fileStorageService.uploadPart(file.getObjectKey(),partNumber,lease.wrap(data,false),size);
+   lease.check();
    timeout.addOrRefreshUploadTimeout(id);
    return new UploadPartResponse(id,partNumber,etag,FileStatus.UPLOADING);
   });
+  }
  }
  private org.springframework.transaction.support.TransactionTemplate tx(){return new org.springframework.transaction.support.TransactionTemplate(transactions);}
  public UploadCompletionResponse completeMultipartUpload(UUID userId,UUID id,CompleteUploadRequest request){
+  try(var lease=transfers.enter(userId)){
   return uploadGate.exclusive(id,()->{
+   lease.check();
    var expectedFailure=new java.util.concurrent.atomic.AtomicReference<UploadIntegrityException>();
-   UploadCompletionResponse result=tx().execute(ignored->{try{return completeInside(userId,id,request);}catch(UploadIntegrityException failure){expectedFailure.set(failure);return null;}});
+   UploadCompletionResponse result=tx().execute(ignored->{try{return completeInside(userId,id,request,lease);}catch(UploadIntegrityException failure){expectedFailure.set(failure);return null;}});
    if(expectedFailure.get()!=null)throw expectedFailure.get();
    return result;
   });
+  }
  }
- private UploadCompletionResponse completeInside(UUID userId,UUID id,CompleteUploadRequest request){
+ private UploadCompletionResponse completeInside(UUID userId,UUID id,CompleteUploadRequest request,org.example.file_sync_service.identity_context.application.AccountTransfers.Lease lease){
 
   if(request==null||request.partNumbers()==null)throw bad("PARTS_REQUIRED","Part numbers are required");
   SyncedFile file=ownedForUpdate(userId,id);
@@ -83,7 +94,7 @@ public class FileService {
   if(expected!=null&&declared!=null&&!expected.equalsIgnoreCase(declared))throw bad("CHECKSUM_DECLARATION_MISMATCH","Completion checksum differs from the initiated upload");
   file.markVerifying();String key=file.getObjectKey();long actualSize;
   if(empty){fileStorageService.createEmpty(key);actualSize=0;}else actualSize=fileStorageService.composeParts(key,parts);
-  String actualChecksum=fileStorageService.computeChecksum(key);String required=declared!=null?declared:expected;
+  lease.check();String actualChecksum=fileStorageService.computeChecksum(key);lease.check();String required=declared!=null?declared:expected;
   if(actualSize!=file.getSize()||(required!=null&&!required.equalsIgnoreCase(actualChecksum))){
    file.markChecksumMismatch();fileRepository.save(file);timeout.removeUploadTimeout(id);fileStorageService.deleteUploadParts(key);reservations.clear(id);fileStorageService.deleteInvalidObject(key);
    throw new UploadIntegrityException(actualSize!=file.getSize()?"SIZE_MISMATCH":"CHECKSUM_MISMATCH","Received content does not match the declared size or checksum");
@@ -91,8 +102,10 @@ public class FileService {
   file.completeUpload(actualSize,actualChecksum);SyncedFile saved=fileRepository.save(file);timeout.removeUploadTimeout(id);fileStorageService.deleteUploadParts(key);reservations.clear(id);return completion(saved);
  }
  public void abortMultipartUpload(UUID userId,UUID id){
+  try(var lease=transfers.enter(userId)){
   uploadGate.exclusive(id,()->{tx().executeWithoutResult(ignored->{SyncedFile file=ownedForUpdate(userId,id);if(file.getStatus()==FileStatus.ABORTED)return;
    if(!file.isInProgress())throw conflict("UPLOAD_NOT_ABORTABLE","Upload session cannot be aborted in status "+file.getStatus());abort(file);});return null;});
+  }
  }
  public void abortMultipartUploadTimeOut(UUID id){
   if(id==null)return;uploadGate.exclusive(id,()->{tx().executeWithoutResult(ignored->fileRepository.findByIdForUpdate(id).filter(SyncedFile::isInProgress).filter(f->!timeout.isActive(id)).ifPresent(this::abort));return null;});

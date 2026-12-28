@@ -31,6 +31,7 @@ class FileSyncServiceApplicationTests {
  @Autowired ObjectMapper mapper;
  @Autowired JdbcTemplate jdbc;
  @Autowired IFileStorageService storage;
+ @Autowired org.example.file_sync_service.identity_context.application.AccountLifecycleService lifecycle;
  HttpClient client=HttpClient.newHttpClient();
  @Test void authFileLifecycleAndOwnership() throws Exception {
   JsonNode a=register("alice"),b=register("bob");String access=a.get("accessToken").asString(),other=b.get("accessToken").asString(),refresh=a.get("refreshToken").asString();
@@ -128,6 +129,65 @@ class FileSyncServiceApplicationTests {
 
   }finally{fake.release.countDown();fake.blockKey=null;pool.shutdownNow();}
  }
+ @Test void deletionLocksNowDrainsUploadsAndPurgesOnlyAfter30Days() throws Exception {
+  var a=register("lifecyclevictim");var other=register("lifecycleother");
+  String token=a.get("accessToken").asString(),otherToken=other.get("accessToken").asString();
+  UUID id=UUID.fromString(json(req("GET","/users/me",token,null,null)).get("id").asString());
+  UUID otherId=UUID.fromString(json(req("GET","/users/me",otherToken,null,null)).get("id").asString());
+  var stored=req("POST","/files/uploads",token,"{\"path\":\"docs\",\"fileName\":\"keep.bin\",\"size\":3}","dev-life");
+  String fid=json(stored).get("fileUploadId").asString();assertThat(req("PUT","/files/uploads/"+fid+"/parts/1",token,"abc",null).statusCode()).isEqualTo(200);
+  assertThat(req("POST","/files/uploads/"+fid+"/complete",token,"{\"partNumbers\":[1]}",null).statusCode()).isEqualTo(200);
+  var second=req("POST","/files/uploads",otherToken,"{\"path\":\"docs\",\"fileName\":\"other.bin\",\"size\":3}","dev-life");
+  String oid=json(second).get("fileUploadId").asString();assertThat(req("PUT","/files/uploads/"+oid+"/parts/1",otherToken,"xyz",null).statusCode()).isEqualTo(200);assertThat(req("POST","/files/uploads/"+oid+"/complete",otherToken,"{\"partNumbers\":[1]}",null).statusCode()).isEqualTo(200);
+  var pending=req("POST","/files/uploads",token,"{\"path\":\"docs\",\"fileName\":\"cancel.bin\",\"size\":3}","dev-life");
+  String pid=json(pending).get("fileUploadId").asString();
+  var fake=(FakeStorage)storage;fake.blockKey="cancel.bin";fake.entered=new java.util.concurrent.CountDownLatch(1);fake.release=new java.util.concurrent.CountDownLatch(1);
+  var pool=java.util.concurrent.Executors.newFixedThreadPool(3);
+  fake.slowDownloadKey="keep.bin";fake.downloadStarted=new java.util.concurrent.CountDownLatch(1);fake.downloadClosed=new java.util.concurrent.CountDownLatch(1);
+  try{
+   var downloading=pool.submit(()->{try{var resp=req("GET","/files/"+fid+"/download",token,null,null);return resp.statusCode()!=200||resp.body().length()<3;}catch(IOException cancelled){return true;}});
+   assertThat(fake.downloadStarted.await(7,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+   var writing=pool.submit(()->req("PUT","/files/uploads/"+pid+"/parts/1",token,"abc",null));
+   assertThat(fake.entered.await(7,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+   var deleting=pool.submit(()->lifecycle.requestDeletion(id));
+   long end=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(7);
+   while(lifecycle.state(id).status()!=org.example.file_sync_service.identity_context.domain.AccountLifecycle.Status.DELETE_PENDING&&System.nanoTime()<end)Thread.sleep(50);
+   assertThat(lifecycle.state(id).status().name()).isEqualTo("DELETE_PENDING");
+   assertThat(req("GET","/files",token,null,null).statusCode()).isEqualTo(401);
+   assertThat(deleting.isDone()).isFalse();
+   assertThat(fake.downloadClosed.await(7,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+   assertThat(downloading.get(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+   fake.release.countDown();
+   assertThat(writing.get(10,java.util.concurrent.TimeUnit.SECONDS).statusCode()).isGreaterThanOrEqualTo(400);
+   var state=deleting.get(15,java.util.concurrent.TimeUnit.SECONDS);assertThat(state.drainPending()).isFalse();
+   assertThat(java.time.Duration.between(state.requestedAt(),state.purgeAfter()).toDays()).isEqualTo(30);
+   assertThat(fake.objects.keySet()).anyMatch(k->k.startsWith(id+"/")&&k.endsWith("keep.bin"));
+   assertThat(fake.objects.keySet()).anyMatch(k->k.startsWith(otherId+"/")&&k.endsWith("other.bin"));
+   assertThat(lifecycle.purgeIfDue(id,state.purgeAfter().minusSeconds(1))).isFalse();
+   fake.failPurge=true;assertThatThrownBy(()->lifecycle.purgeIfDue(id,state.purgeAfter())).isInstanceOf(RuntimeException.class);fake.failPurge=false;
+   assertThat(lifecycle.state(id).status().name()).isEqualTo("PURGING");
+   assertThat(jdbc.queryForObject("select count(*) from users where email='lifecyclevictim@example.test'",Long.class)).isEqualTo(1);
+   assertThat(lifecycle.purgeIfDue(id,state.purgeAfter())).isTrue();
+   assertThat(fake.objects.keySet()).noneMatch(k->k.startsWith(id+"/"));
+   assertThat(fake.objects.keySet()).anyMatch(k->k.startsWith(otherId+"/"));
+   assertThat(jdbc.queryForObject("select count(*) from users where email='lifecyclevictim@example.test'",Long.class)).isZero();
+   assertThat(lifecycle.state(id).status().name()).isEqualTo("DELETED");
+   assertThat(req("GET","/files/"+oid+"/download",otherToken,null,null).body()).isEqualTo("xyz");
+  }finally{fake.release.countDown();fake.blockKey=null;fake.slowDownloadKey=null;fake.failPurge=false;pool.shutdownNow();}
+ }
+ @Test void ordinaryLockIsNotDeletionAndSelfDeleteRequiresReauth() throws Exception {
+  var a=register("ordinarylock");String token=a.get("accessToken").asString();UUID id=UUID.fromString(json(req("GET","/users/me",token,null,null)).get("id").asString());
+  var state=lifecycle.setLocked(id,true);assertThat(state.status().name()).isEqualTo("LOCKED");assertThat(state.purgeAfter()).isNull();
+  assertThat(lifecycle.purgeIfDue(id,java.time.Instant.now().plus(java.time.Duration.ofDays(60)))).isFalse();
+  assertThat(lifecycle.setLocked(id,false).status().name()).isEqualTo("ACTIVE");
+  String access=json(req("POST","/auth/login",null,"{\"username\":\"ordinarylock\",\"password\":\"test-pass-123\"}",null)).get("accessToken").asString();
+  String wrong="{\"confirm\":\""+id+"\",\"username\":\"ordinarylock\",\"password\":\"wrong\"}";
+  assertThat(req("DELETE","/users/me",access,wrong,null).statusCode()).isEqualTo(403);
+  String correct="{\"confirm\":\""+id+"\",\"username\":\"ordinarylock\",\"password\":\"test-pass-123\"}";
+  var result=req("DELETE","/users/me",access,correct,null);assertThat(result.statusCode()).as(result.body()).isEqualTo(202);
+  assertThat(lifecycle.state(id).status().name()).isEqualTo("DELETE_PENDING");
+  assertThat(lifecycle.cancelDeletion(id).status().name()).isEqualTo("LOCKED");
+ }
  @Test void adminDashboardHasIsolatedSessionCsrfUserPolicyAndAudit() throws Exception {
   var regular=register("adminpolicyuser");String access=regular.get("accessToken").asString(), refresh=regular.get("refreshToken").asString();
   String id=json(req("GET","/users/me",access,null,null)).get("id").asString();
@@ -162,6 +222,12 @@ class FileSyncServiceApplicationTests {
   assertThat(adminReq(admin,"PUT","/admin/api/users/"+id+"/policy",csrf,"{\"locked\":false,\"quotaBytes\":null}","application/json").statusCode()).isEqualTo(204);
   assertThat(req("POST","/auth/login",null,"{\"username\":\"adminpolicyuser\",\"password\":\"test-pass-123\"}",null).statusCode()).isEqualTo(200);
   assertThat(adminReq(admin,"POST","/admin/api/users/"+id+"/revoke",csrf,null,null).statusCode()).isEqualTo(204);
+  assertThat(adminReq(admin,"DELETE","/admin/api/users/"+id+"?confirm=wrong",csrf,null,null).statusCode()).isEqualTo(400);
+  var deleting=adminReq(admin,"DELETE","/admin/api/users/"+id+"?confirm="+id,csrf,null,null);assertThat(deleting.statusCode()).as(deleting.body()).isEqualTo(202);
+  assertThat(json(deleting).get("status").asString()).isEqualTo("DELETE_PENDING");
+  assertThat(adminReq(admin,"POST","/admin/api/users/"+id+"/cancel-delete",csrf,null,null).statusCode()).isEqualTo(200);
+  assertThat(lifecycle.state(UUID.fromString(id)).status().name()).isEqualTo("LOCKED");
+
   var concurrentUser=register("concurrentquota");String concurrentAccess=concurrentUser.get("accessToken").asString();
   String concurrentId=json(req("GET","/users/me",concurrentAccess,null,null)).get("id").asString();
   assertThat(adminReq(admin,"PUT","/admin/api/users/"+concurrentId+"/policy",csrf,"{\"locked\":false,\"quotaBytes\":5}","application/json").statusCode()).isEqualTo(204);
@@ -204,9 +270,15 @@ class FileSyncServiceApplicationTests {
  }
  static class FakeStorage implements IFileStorageService {
   Map<String,byte[]> objects=new ConcurrentHashMap<>();
-  volatile String blockKey;volatile java.util.concurrent.CountDownLatch entered,release;
+  volatile boolean failPurge;volatile String slowDownloadKey;volatile java.util.concurrent.CountDownLatch downloadStarted,downloadClosed;volatile String blockKey;volatile java.util.concurrent.CountDownLatch entered,release;
   public String bucketName(){return "isolated-test";}
-  public InputStream open(String key){return new ByteArrayInputStream(Objects.requireNonNull(objects.get(key)));}
+  public InputStream open(String key){
+   if(slowDownloadKey!=null&&key.endsWith(slowDownloadKey))return new InputStream(){
+    @Override public int read()throws IOException{downloadStarted.countDown();try{if(!downloadClosed.await(15,java.util.concurrent.TimeUnit.SECONDS))throw new IOException("download test timeout");}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new IOException(ex);}throw new IOException("download cancelled");}
+    @Override public void close(){downloadClosed.countDown();}
+   };
+   return new ByteArrayInputStream(Objects.requireNonNull(objects.get(key)));
+  }
   public void createEmpty(String key){objects.put(key,new byte[0]);}
   public String uploadPart(String key,int part,InputStream data,long size){try{if(blockKey!=null&&key.endsWith(blockKey)){entered.countDown();try{if(!release.await(15,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("Part barrier timed out");}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new IllegalStateException(ex);}}byte[] b=data.readAllBytes();objects.put(key+".parts/"+part,b);return "test-etag";}catch(IOException e){throw new UncheckedIOException(e);}}
   public long composeParts(String key,List<Integer> parts){var out=new ByteArrayOutputStream();for(int n:parts)out.writeBytes(Objects.requireNonNull(objects.get(key+".parts/"+n)));byte[] b=out.toByteArray();objects.put(key,b);return b.length;}
@@ -214,5 +286,6 @@ class FileSyncServiceApplicationTests {
   public void deleteParts(String key,List<Integer> parts){for(int n:parts)objects.remove(key+".parts/"+n);}
   public void deleteUploadParts(String key){objects.keySet().removeIf(k->k.startsWith(key+".parts/"));}
   public void deleteInvalidObject(String key){objects.remove(key);}
+  public void purgeUserObjects(UUID userId){if(failPurge)throw new IllegalStateException("simulated storage failure");objects.keySet().removeIf(k->k.startsWith(userId.toString()+"/"));}
  }
 }
