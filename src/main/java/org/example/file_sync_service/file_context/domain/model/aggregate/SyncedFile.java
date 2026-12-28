@@ -1,151 +1,45 @@
 package org.example.file_sync_service.file_context.domain.model.aggregate;
-
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.Getter;
 import org.example.file_sync_service.file_context.domain.model.enums.FileStatus;
-
-/**
- * Aggregate root của file_context: một file thuộc về một người dùng trên một thiết bị,
- * với nội dung được lưu trên MinIO qua {@code objectKey}. Mỗi lần nội dung thay đổi,
- * {@code version} tăng lên.
- */
-@Data
-@NoArgsConstructor
-@AllArgsConstructor
+import org.example.file_sync_service.file_context.domain.model.valueobject.RelativeFilePath;
+@Getter
 public class SyncedFile {
-
-  private UUID id;
-
-  private UUID userId;
-
-  private String deviceId;
-
-  /** Đường dẫn tương đối trên thiết bị, ví dụ "Documents/report.pdf". */
-  private String relativePath;
-
-  /** Khoá object trên MinIO chứa nội dung file. */
-  private String objectKey;
-
-  private long size;
-
-  /** Checksum nội dung, ví dụ "sha256:...". */
-  private String checksum;
-
-  /** Số phiên bản, bắt đầu từ 1 và tăng mỗi lần nội dung thay đổi. */
-  private int version;
-
-  private FileStatus status;
-
-  private Instant createdAt;
-  private Instant updatedAt;
-
-  private SyncedFile(
-      UUID userId, String deviceId, String relativePath, String objectKey, long size,
-      String checksum) {
-    Instant now = Instant.now();
-    this.id = UUID.randomUUID();
-    this.userId = userId;
-    this.deviceId = deviceId;
-    this.relativePath = relativePath;
-    this.objectKey = objectKey;
-    this.size = size;
-    this.checksum = checksum;
-    this.version = 1;
-    this.status = FileStatus.PENDING;
-    this.createdAt = now;
-    this.updatedAt = now;
-  }
-
-  /** Tạo bản ghi file mới (phiên bản 1, trạng thái PENDING chờ upload nội dung). */
-  public static SyncedFile register(
-      UUID userId, String deviceId, String relativePath, String objectKey, long size,
-      String checksum) {
-    return new SyncedFile(userId, deviceId, relativePath, objectKey, size, checksum);
-  }
-
-  /** Đánh dấu đã khởi tạo phiên upload multipart, chờ client gửi các phần dữ liệu. */
-  public void markInitiated() {
-    this.status = FileStatus.INITIATED;
-    this.updatedAt = Instant.now();
-  }
-
-  /** Đánh dấu đang truyền các phần dữ liệu (chuyển từ INITIATED sang UPLOADING). */
-  public void markUploading() {
-    this.status = FileStatus.UPLOADING;
-    this.updatedAt = Instant.now();
-  }
-
-  /** Phiên còn nhận thêm phần dữ liệu (đã khởi tạo hoặc đang upload dở). */
-  public boolean isAcceptingParts() {
-    return this.status == FileStatus.INITIATED || this.status == FileStatus.UPLOADING;
-  }
-
-  /** Đánh dấu đã upload xong toàn bộ, đang đối chiếu checksum để xác thực toàn vẹn. */
-  public void markVerifying() {
-    this.status = FileStatus.VERIFYING;
-    this.updatedAt = Instant.now();
-  }
-
-  /**
-   * Hoàn tất upload thành công: ghi nhận kích thước/checksum thực tế và chuyển sang COMPLETED.
-   */
-  public void completeUpload(long finalSize, String finalChecksum) {
-    this.size = finalSize;
-    this.checksum = finalChecksum;
-    this.status = FileStatus.COMPLETED;
-    this.updatedAt = Instant.now();
-  }
-
-  /** Đánh dấu checksum sau khi upload không khớp — dữ liệu hỏng. */
-  public void markChecksumMismatch() {
-    this.status = FileStatus.CHECKSUM_MISMATCH;
-    this.updatedAt = Instant.now();
-  }
-
-  /** Đánh dấu phiên upload bị huỷ bởi client hoặc do timeout. */
-  public void markAborted() {
-    this.status = FileStatus.ABORTED;
-    this.updatedAt = Instant.now();
-  }
-
-  /** Trạng thái upload còn đang dở dang (chưa hoàn tất, chưa lỗi/huỷ) nên có thể huỷ. */
-  public boolean isInProgress() {
-    return this.status == FileStatus.INITIATED
-        || this.status == FileStatus.UPLOADING
-        || this.status == FileStatus.VERIFYING;
-  }
-
-  /** Đánh dấu nội dung đã upload xong và sẵn sàng tải về. */
-  public void markAvailable() {
-    this.status = FileStatus.AVAILABLE;
-    this.updatedAt = Instant.now();
-  }
-
-  /**
-   * Ghi nhận một phiên bản nội dung mới: tăng version, cập nhật kích thước/checksum/objectKey
-   * và đưa trạng thái về PENDING chờ upload nội dung mới.
-   */
-  public void registerNewVersion(String newObjectKey, long newSize, String newChecksum) {
-    this.version += 1;
-    this.objectKey = newObjectKey;
-    this.size = newSize;
-    this.checksum = newChecksum;
-    this.status = FileStatus.PENDING;
-    this.updatedAt = Instant.now();
-  }
-
-  /** Đánh dấu có xung đột phiên bản cần giải quyết. */
-  public void markConflicted() {
-    this.status = FileStatus.CONFLICTED;
-    this.updatedAt = Instant.now();
-  }
-
-  /** Xoá mềm bản ghi file. */
-  public void markDeleted() {
-    this.status = FileStatus.DELETED;
-    this.updatedAt = Instant.now();
-  }
+ private final UUID id;
+ private final UUID userId;
+ private final String deviceId;
+ private final String relativePath;
+ private String objectKey;
+ private long size;
+ private String checksum;
+ private int version;
+ private FileStatus status;
+ private final Instant createdAt;
+ private Instant updatedAt;
+ // Rehydrate from persisted metadata; no ORM/framework dependency or setters.
+ public SyncedFile(UUID id,UUID userId,String deviceId,String relativePath,String objectKey,long size,String checksum,int version,FileStatus status,Instant createdAt,Instant updatedAt){
+  this.id=Objects.requireNonNull(id);this.userId=Objects.requireNonNull(userId);this.deviceId=Objects.requireNonNull(deviceId);this.relativePath=Objects.requireNonNull(relativePath);this.objectKey=Objects.requireNonNull(objectKey);this.size=size;this.checksum=checksum;this.version=version;this.status=Objects.requireNonNull(status);this.createdAt=Objects.requireNonNull(createdAt);this.updatedAt=Objects.requireNonNull(updatedAt);
+ }
+ public static SyncedFile register(UUID userId,String deviceId,String path,String key,long size,String checksum){
+  if(size<0||deviceId==null||deviceId.isBlank()||deviceId.length()>128||deviceId.contains("/")||deviceId.contains("\\")||deviceId.chars().anyMatch(Character::isISOControl))throw new IllegalArgumentException("Invalid device or file size");
+  new RelativeFilePath(path);if(key==null||key.isBlank())throw new IllegalArgumentException("Object key required");Instant now=Instant.now();return new SyncedFile(UUID.randomUUID(),userId,deviceId,path,key,size,checksum,1,FileStatus.PENDING,now,now);
+ }
+ public boolean isOwnedBy(UUID owner){return userId.equals(owner);}
+ public boolean isAcceptingParts(){return status==FileStatus.INITIATED||status==FileStatus.UPLOADING;}
+ public boolean isInProgress(){return isAcceptingParts()||status==FileStatus.VERIFYING;}
+ public boolean isDownloadable(){return status==FileStatus.COMPLETED||status==FileStatus.AVAILABLE;}
+ private void require(boolean ok,String action){if(!ok)throw new IllegalStateException("Cannot "+action+" from "+status);}
+ private void transition(FileStatus next){status=next;updatedAt=Instant.now();}
+ public void markInitiated(){require(status==FileStatus.PENDING,"initiate");transition(FileStatus.INITIATED);}
+ public void markUploading(){require(isAcceptingParts(),"upload");transition(FileStatus.UPLOADING);}
+ public void markVerifying(){require(status==FileStatus.UPLOADING||(status==FileStatus.INITIATED&&size==0),"verify");transition(FileStatus.VERIFYING);}
+ public void completeUpload(long actualSize,String actualChecksum){require(status==FileStatus.VERIFYING,"complete");if(actualSize!=size||actualChecksum==null||actualChecksum.isBlank())throw new IllegalArgumentException("Invalid verified file metadata");this.checksum=actualChecksum;transition(FileStatus.COMPLETED);}
+ public void markChecksumMismatch(){require(status==FileStatus.VERIFYING,"mark integrity failure");transition(FileStatus.CHECKSUM_MISMATCH);}
+ public void markAborted(){require(isInProgress(),"abort");transition(FileStatus.ABORTED);}
+ public void markAvailable(){require(status==FileStatus.COMPLETED,"make available");transition(FileStatus.AVAILABLE);}
+ public void markDeleted(){if(status==FileStatus.DELETED)return;require(!isInProgress(),"delete active upload");transition(FileStatus.DELETED);}
+ public void markConflicted(){require(isDownloadable(),"mark conflicted");transition(FileStatus.CONFLICTED);}
+ public void registerNewVersion(String key,long size,String checksum){require(isDownloadable()||status==FileStatus.CONFLICTED,"version");if(size<0||key==null||key.isBlank())throw new IllegalArgumentException("Invalid version metadata");this.version++;this.objectKey=key;this.size=size;this.checksum=checksum;transition(FileStatus.PENDING);}
 }

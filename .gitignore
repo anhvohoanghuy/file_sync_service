@@ -31,3 +31,16 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Deployment-only Git metadata created by the Sites initializer.
+client/.git.sites-deployed/
+
+.env
+.env.*
+!.env.example
+.codex/
+**/node_modules/
+**/dist/
+**/.env
+**/.env.*
+!**/.env.example

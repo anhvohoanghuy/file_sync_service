@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Testcontainers 2.x chưa có module minio/junit-jupiter riêng nên dùng
  * GenericContainer và tự quản lý vòng đời container.
  */
-@SpringBootTest
+@SpringBootTest(properties="jwt.secret=test-only-file-sync-key-01234567890123456789")
 class MinioBucketInitializerIT {
 
     private static final int MINIO_PORT = 9000;
