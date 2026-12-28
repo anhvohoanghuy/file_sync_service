@@ -2,7 +2,8 @@
 
 import { ChangeEvent, DragEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
-import { GoogleAuthButton } from "./GoogleAuthButton";
+import { GoogleAuthButton, type OpenBrowser } from "./GoogleAuthButton";
+import { googleOAuth } from "./googleOAuth";
 import { CloudFilesPanel, CloudView, useCloudCatalog } from "./CloudFilesPanel";
 import { API_KEY, TOKEN_KEY, type AuthSession, type TokenPair, createSession, initializeSession, readStoredSession, removeSession, rotateSession, sameSession, saveSession, withSessionLock } from "./authSession";
 
@@ -203,22 +204,28 @@ export function FileSyncClient() {
     }
   }
 
-  async function googleLogin(credential:string,nonce:string,base:string){
+  async function googleLogin(base:string,open:OpenBrowser,signal:AbortSignal){
     if(tokensRef.current||base!==cleanApiBase(apiBase))throw new Error("Phiên đăng nhập đã thay đổi.");
     setAuthBusy(true);setAuthError("");
     try {
-      const response=await fetch(base+"/auth/google/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({credential,nonce})});
+      const response=await googleOAuth(base,"login",(path,body,signal)=>fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal,redirect:"error",cache:"no-store"}),open,signal);
       const auth=createSession(await parseResponse<TokenPair>(response), base);
-      if(tokensRef.current)throw new Error("Phiên đăng nhập đã thay đổi.");
-      await withSessionLock(navigator.locks, () => saveSession(localStorage, auth));
+      if(signal.aborted||tokensRef.current||base!==cleanApiBase(apiBase))throw new Error("Phiên đăng nhập đã thay đổi.");
+      await withSessionLock(navigator.locks,()=>{if(readStoredSession(localStorage))throw new Error("Phiên đăng nhập đã thay đổi.");saveSession(localStorage,auth);});
       tokensRef.current=auth;setTokens(auth);setPassword("");setView("files");refreshCatalog();
     }finally{setAuthBusy(false);}
   }
 
-  async function googleLink(credential:string,nonce:string,base:string){
-    if(base!==cleanApiBase(apiBase)||!tokensRef.current||!linkPassword)throw new Error("Hãy nhập mật khẩu hiện tại.");
+  async function googleLink(base:string,open:OpenBrowser,signal:AbortSignal){
+    const expected=tokensRef.current;
+    if(base!==cleanApiBase(apiBase)||!expected||!linkPassword)throw new Error("Hãy nhập mật khẩu hiện tại.");
     setLinkStatus("");
-    await parseResponse(await apiFetch("/auth/google/link",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({credential,nonce,password:linkPassword})}));
+    const r=await googleOAuth(base,"link",(path,body,signal)=>{
+      if(!sameSession(tokensRef.current,expected))throw new Error("Phiên đăng nhập đã thay đổi.");
+      return apiFetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal});
+    },open,signal,linkPassword);
+    await parseResponse(r);
+    if(signal.aborted||!sameSession(tokensRef.current,expected))throw new Error("Phiên đăng nhập đã thay đổi.");
     setLinkPassword("");setLinkStatus("Đã liên kết Google, giữ nguyên tài khoản và dữ liệu.");
   }
 
@@ -426,7 +433,7 @@ export function FileSyncClient() {
 
             {authError && <div className="error-message" role="alert">{authError}</div>}
             <button className="primary-button auth-submit" disabled={authBusy}>{authBusy ? "Đang kết nối…" : authMode === "login" ? "Đăng nhập" : "Tạo tài khoản"}</button>
-            <GoogleAuthButton base={cleanApiBase(apiBase)} disabled={authBusy} mode="login" onCredential={googleLogin} onError={setAuthError}/>
+            <GoogleAuthButton base={cleanApiBase(apiBase)} disabled={authBusy} mode="login" onAuthorize={googleLogin} onError={setAuthError}/>
             <button type="button" className="text-button" onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setAuthError(""); }}>
               {authMode === "login" ? "Chưa có tài khoản? Đăng ký" : "Đã có tài khoản? Đăng nhập"}
             </button>
@@ -446,7 +453,7 @@ export function FileSyncClient() {
         <div className="sidebar-footer">
           <div className={`connection ${catalog.status}`}><i />{catalog.status === "connected" ? "API đã kết nối" : catalog.status === "error" ? "API chưa sẵn sàng" : "Đang kiểm tra API"}</div>
           <button className="text-button" type="button" onClick={()=>{setLinkOpen(v=>!v);setLinkPassword("");setLinkStatus("");}}>Tài khoản Google</button>
-          {linkOpen&&<div className="google-link"><label>Mật khẩu hiện tại<input type="password" autoComplete="current-password" value={linkPassword} onChange={e=>setLinkPassword(e.target.value)}/></label><GoogleAuthButton base={cleanApiBase(apiBase)} disabled={!linkPassword} mode="link" onCredential={googleLink} onError={setLinkStatus}/>{linkStatus&&<p role="status">{linkStatus}</p>}</div>}
+          {linkOpen&&<div className="google-link"><label>Mật khẩu hiện tại<input type="password" autoComplete="current-password" value={linkPassword} onChange={e=>setLinkPassword(e.target.value)}/></label><GoogleAuthButton base={cleanApiBase(apiBase)} disabled={!linkPassword} mode="link" onAuthorize={googleLink} onError={setLinkStatus}/>{linkStatus&&<p role="status">{linkStatus}</p>}</div>}
           <button className="logout-button" onClick={logout} disabled={queueBusy || items.some((item) => ["uploading","finishing","cancelling"].includes(item.status))}>Đăng xuất <span>→</span></button>
         </div>
       </aside>

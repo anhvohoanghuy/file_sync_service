@@ -48,12 +48,12 @@ public class SecurityConfig {
                         "/auth/login",
                         "/auth/refresh",
                         "/auth/logout",
-                        "/auth/google/challenge","/auth/google/login","/auth/google/desktop/start","/auth/google/desktop/info","/auth/google/desktop/complete","/auth/google/desktop/exchange")
+                        "/auth/google/start","/auth/google/exchange","/auth/google/authorize","/auth/google/desktop/start","/auth/google/desktop/exchange")
                     .permitAll()
                     .requestMatchers(
                         "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**")
                     .permitAll()
-                    .requestMatchers(HttpMethod.GET, "/auth/google/config","/auth/google/desktop/browser","/auth/google/desktop/page.js").permitAll().anyRequest()
+                    .requestMatchers(HttpMethod.GET, "/auth/google/config","/auth/google/browser","/auth/google/desktop/browser","/auth/google/result","/auth/google/callback").permitAll().anyRequest()
                     .authenticated())
         .exceptionHandling(
             exceptions ->

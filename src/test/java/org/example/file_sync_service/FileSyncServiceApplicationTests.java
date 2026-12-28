@@ -51,37 +51,55 @@ class FileSyncServiceApplicationTests {
  @Test void googleAuthPreservesOwnerAndRequiresExplicitLink() throws Exception {
   var local=register("googleowner"); String access=local.get("accessToken").asString();
   String before=json(req("GET","/users/me",access,null,null)).get("id").asString();
-  String nonce=json(req("POST","/auth/google/challenge",null,null,null)).get("nonce").asString();
-  String payload="{\"credential\":\"owner\",\"nonce\":\""+nonce+"\"}";
-  assertThat(req("POST","/auth/google/login",null,payload,null).statusCode()).isEqualTo(409);
-  nonce=json(req("POST","/auth/google/challenge",null,null,null)).get("nonce").asString();
-  payload="{\"credential\":\"owner\",\"nonce\":\""+nonce+"\",\"password\":\"test-pass-123\"}";
-  assertThat(req("POST","/auth/google/link",null,payload,null).statusCode()).isEqualTo(401);
-  assertThat(req("POST","/auth/google/link",access,payload,null).statusCode()).isEqualTo(204);
-  nonce=json(req("POST","/auth/google/challenge",null,null,null)).get("nonce").asString();
-  payload="{\"credential\":\"owner\",\"nonce\":\""+nonce+"\"}";
-  var login=req("POST","/auth/google/login",null,payload,null);assertThat(login.statusCode()).as(login.body()).isEqualTo(200);
+  String payload=approved("/auth/google",null,"owner");
+  assertThat(req("POST","/auth/google/exchange",null,payload,null).statusCode()).isEqualTo(409);
+  String linked=approved("/auth/google/link",access,"owner");
+  linked=linked.substring(0,linked.length()-1)+",\"password\":\"test-pass-123\"}";
+  assertThat(req("POST","/auth/google/link/exchange",null,linked,null).statusCode()).isEqualTo(401);
+  assertThat(req("POST","/auth/google/exchange",null,linked,null).statusCode()).isEqualTo(401);
+  assertThat(req("POST","/auth/google/link/exchange",access,linked,null).statusCode()).isEqualTo(204);
+  payload=approved("/auth/google",null,"owner");
+  var login=req("POST","/auth/google/exchange",null,payload,null);assertThat(login.statusCode()).as(login.body()).isEqualTo(200);
   String reused=json(login).get("accessToken").asString();assertThat(json(req("GET","/users/me",reused,null,null)).get("id").asString()).isEqualTo(before);
-  assertThat(req("POST","/auth/google/login",null,payload,null).statusCode()).isEqualTo(401);
-  nonce=json(req("POST","/auth/google/challenge",null,null,null)).get("nonce").asString();
-  payload="{\"credential\":\"new\",\"nonce\":\""+nonce+"\"}";
-  var created=req("POST","/auth/google/login",null,payload,null);assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
-  String newId=json(req("GET","/users/me",json(created).get("accessToken").asString(),null,null)).get("id").asString();assertThat(newId).isNotEqualTo(before);
+  assertThat(req("POST","/auth/google/exchange",null,payload,null).statusCode()).isEqualTo(401);
+  payload=approved("/auth/google",null,"new");
+  var created=req("POST","/auth/google/exchange",null,payload,null);assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
+  assertThat(json(req("GET","/users/me",json(created).get("accessToken").asString(),null,null)).get("id").asString()).isNotEqualTo(before);
+  assertThat(req("POST","/auth/google/challenge",null,"{}",null).statusCode()).isEqualTo(401);
  }
  @Test void desktopGoogleRelayAuthenticatesOnlyWithPkce() throws Exception {
   String verifier="C".repeat(43), challenge=Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
-  var started=req("POST","/auth/google/desktop/start",null,"{\"challenge\":\""+challenge+"\"}",null);assertThat(started.statusCode()).isEqualTo(200);String id=json(started).get("id").asString();
+  var started=req("POST","/auth/google/desktop/start",null,"{\"challenge\":\""+challenge+"\"}",null);assertThat(started.statusCode()).isEqualTo(200);
+  String id=json(started).get("id").asString();
   assertThat(req("GET","/auth/google/desktop/browser?flow="+id,null,null,null).statusCode()).isEqualTo(200);
-  assertThat(req("GET","/auth/google/desktop/page.js",null,null,null).statusCode()).isEqualTo(200);
-  String query="{\"id\":\""+id+"\"}";
-  assertThat(req("POST","/auth/google/desktop/info",null,query,null).statusCode()).isEqualTo(200);
   String exchange="{\"id\":\""+id+"\",\"verifier\":\""+verifier+"\"}";
   assertThat(req("POST","/auth/google/desktop/exchange",null,exchange,null).statusCode()).isEqualTo(202);
-  assertThat(req("POST","/auth/google/desktop/complete",null,"{\"id\":\""+id+"\",\"credential\":\"new\"}",null).statusCode()).isEqualTo(204);
-  assertThat(req("POST","/auth/google/desktop/exchange",null,"{\"id\":\""+id+"\",\"verifier\":\""+("B".repeat(43))+"\"}",null).statusCode()).isEqualTo(401);
+  approve(id,"new");
+  assertThat(req("POST","/auth/google/desktop/exchange",null,"{\"id\":\""+id+"\",\"verifier\":\""+"B".repeat(43)+"\"}",null).statusCode()).isEqualTo(401);
   var success=req("POST","/auth/google/desktop/exchange",null,exchange,null);assertThat(success.statusCode()).as(success.body()).isEqualTo(200);
   assertThat(req("GET","/users/me",json(success).get("accessToken").asString(),null,null).statusCode()).isEqualTo(200);
   assertThat(req("POST","/auth/google/desktop/exchange",null,exchange,null).statusCode()).isEqualTo(401);
+ }
+ private String approved(String prefix,String access,String code)throws Exception{
+  String verifier="C".repeat(43), challenge=Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
+  var start=req("POST",prefix+"/start",access,"{\"challenge\":\""+challenge+"\"}",null);assertThat(start.statusCode()).isEqualTo(200);
+  String id=json(start).get("id").asString();approve(id,code);return "{\"id\":\""+id+"\",\"verifier\":\""+verifier+"\"}";
+ }
+ private void approve(String id,String code)throws Exception{
+  var page=req("GET","/auth/google/browser?flow="+id,null,null,null);assertThat(page.statusCode()).isEqualTo(200);
+  String confirm=page.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+  var authReq=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/auth/google/authorize")).header("Cookie",confirm).header("Content-Type","application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString("flow="+id)).build();
+  var auth=client.send(authReq,HttpResponse.BodyHandlers.ofString());assertThat(auth.statusCode()).isEqualTo(303);
+  String location=auth.headers().firstValue("Location").orElseThrow();String state=URI.create(location).getQuery().split("=")[1];
+  String cookie=auth.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+  String path="/auth/google/callback?state="+state+"&code="+code;
+  assertThat(req("GET",path,null,null,null).statusCode()).isEqualTo(401);
+  var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path)).header("Cookie",cookie).GET().build();
+  var callback=client.send(request,HttpResponse.BodyHandlers.ofString());
+  assertThat(callback.statusCode()).as(callback.body()).isEqualTo(303);
+  String result=callback.headers().firstValue("Location").orElseThrow();assertThat(result).isEqualTo("/auth/google/result?status=ok");
+  assertThat(req("GET",result,null,null,null).body()).contains("Google verified").doesNotContain("accessToken","refreshToken");
+  assertThat(client.send(request,HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
  }
  private JsonNode register(String name)throws Exception{var r=req("POST","/auth/register",null,"{\"username\":\""+name+"\",\"email\":\""+name+"@example.test\",\"password\":\"test-pass-123\"}",null);assertThat(r.statusCode()).as(r.body()).isEqualTo(201);return json(r);}
  private JsonNode json(HttpResponse<String> r){return mapper.readTree(r.body());}
@@ -89,10 +107,10 @@ class FileSyncServiceApplicationTests {
   var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path));if(token!=null)builder.header("Authorization","Bearer "+token);if(device!=null)builder.header("X-Device-Id",device);if(body!=null)builder.header("Content-Type",method.equals("PUT")?"application/octet-stream":"application/json");return client.send(builder.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString());
  }
  @TestConfiguration static class ExternalTestAdapters {
-  @Bean @Primary org.example.file_sync_service.auth.application.port.GoogleTokenVerifier fakeGoogle() {
-    return new org.example.file_sync_service.auth.application.port.GoogleTokenVerifier() {
-     public boolean enabled(){return true;} public String clientId(){return "fake.apps.googleusercontent.com";}
-     public io.github.anhvohoanghuy.identityauth.identity_context.application.api.VerifiedExternalIdentity verify(String credential,String nonce){
+  @Bean @Primary org.example.file_sync_service.auth.application.port.GoogleOAuthClient fakeGoogle() {
+    return new org.example.file_sync_service.auth.application.port.GoogleOAuthClient() {
+     public boolean enabled(){return true;} public URI authorize(String state,String nonce,String providerVerifier){return URI.create("https://accounts.google.com/o/oauth2/v2/auth?state="+state);}
+     public io.github.anhvohoanghuy.identityauth.identity_context.application.api.VerifiedExternalIdentity exchange(String credential,String nonce,String providerVerifier){
        if(nonce==null||!(credential.equals("owner")||credential.equals("new")))throw new io.github.anhvohoanghuy.identityauth.common.exception.AppException("GOOGLE_TOKEN_INVALID","Invalid token",io.github.anhvohoanghuy.identityauth.common.exception.ErrorType.UNAUTHORIZED);
        return new io.github.anhvohoanghuy.identityauth.identity_context.application.api.VerifiedExternalIdentity(credential,credential.equals("owner")?"googleowner@example.test":"new@gmail.com","Google user",true);
      }
