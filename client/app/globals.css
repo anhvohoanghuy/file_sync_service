@@ -213,3 +213,10 @@ button.nav-item.active { background: rgba(255,255,255,.11); }
   .nav-icon { display: none; }
   .metadata { grid-template-columns: 84px minmax(0,1fr); }
 }
+/* Confirmed bytes occupy green part bars; blue pulse shows requests in flight. */
+.multipart-track{display:flex;gap:3px;height:9px;margin:8px 0;border-radius:6px;overflow:hidden}
+.multipart-track .part{position:relative;min-width:0;height:100%;flex-basis:0;background:#dfe8e3;border-radius:3px;overflow:hidden}
+.multipart-track .part i{display:block;height:100%;background:#2c9569;transition:width .25s}
+.multipart-track .part.active{background:#76b4e4;animation:part-pulse 1.4s ease-in-out infinite}
+.multipart-track .part.failed{background:#dd7770}
+@keyframes part-pulse{50%{opacity:.55}}@media(prefers-reduced-motion:reduce){.multipart-track .part.active{animation:none}}

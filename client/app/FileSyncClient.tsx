@@ -7,7 +7,7 @@ import { googleOAuth } from "./googleOAuth";
 import { CloudFilesPanel, CloudView, useCloudCatalog } from "./CloudFilesPanel";
 import { API_KEY, TOKEN_KEY, type AuthSession, type TokenPair, createSession, initializeSession, readStoredSession, removeSession, rotateSession, sameSession, saveSession, withSessionLock } from "./authSession";
 
-const CHUNK_SIZE = 8 * 1024 * 1024;
+import { plan, uploadMultipart, segments, type PartState } from "./multipart";
 
 const DEVICE_KEY = "relay.deviceId";
 
@@ -23,6 +23,10 @@ type UploadItem = {
   progress: number;
   uploadedParts: number;
   totalParts: number;
+  chunkSize?:number;
+  parts?:PartState[];
+  activeParts?:number;
+  confirmedBytes?:number;
   uploadId?: string;
   checksum?: string;
   relativePath?: string;
@@ -256,7 +260,9 @@ export function FileSyncClient() {
       status: "ready",
       progress: 0,
       uploadedParts: 0,
-      totalParts: Math.ceil(file.size / CHUNK_SIZE),
+      totalParts: plan(file.size).count,
+      chunkSize: plan(file.size).chunk,
+      parts: [],activeParts:0,confirmedBytes:0,
     }));
     setItems((current) => [...current, ...next]);
   }
@@ -276,9 +282,10 @@ export function FileSyncClient() {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   }
 
-  async function withRetry(operation: () => Promise<Response>, attempts = 3) {
+  async function withRetry(operation: () => Promise<Response>, attempts = 3, cancelled=()=>false) {
     let lastError: unknown;
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      if(cancelled())throw new Error("UPLOAD_CANCELLED");
       try {
         const response = await operation();
         if (response.ok || response.status < 500) return response;
@@ -296,11 +303,11 @@ export function FileSyncClient() {
     const uploadFetch = (path: string, init?: RequestInit) => apiFetch(path, init, true, session);
     if (activeRef.current.has(item.id) || cancelledRef.current.has(item.id)) return;
     activeRef.current.add(item.id);
-    patchItem(item.id, { status: "uploading", error: undefined });
+    patchItem(item.id, { status: "uploading", error: undefined,progress:0,uploadedParts:0,parts:[],activeParts:0,confirmedBytes:0 });
     let uploadId = item.uploadId;
     const remote = catalog.status === "connected" && uploadId ? catalog.files.find((file) => file.id === uploadId) : undefined;
     if (remote && ["COMPLETED", "AVAILABLE"].includes(remote.status)) {
-      patchItem(item.id, { status: "completed", progress: 100, checksum: remote.checksum || undefined, relativePath: remote.relativePath });
+      patchItem(item.id, { status: "completed", progress: 100, checksum: remote.checksum || undefined, relativePath: remote.relativePath,uploadedParts:item.totalParts,activeParts:0,confirmedBytes:item.file.size,parts:[] });
       activeRef.current.delete(item.id);
       return;
     }
@@ -309,6 +316,7 @@ export function FileSyncClient() {
       patchItem(item.id, { uploadId: undefined, progress: 0, uploadedParts: 0 });
     }
     try {
+      if(item.totalParts>10000)throw new Error("File vượt quá giới hạn 10.000 part.");
       if (!uploadId) {
         const response = await uploadFetch("/files/uploads", {
           method: "POST",
@@ -329,25 +337,17 @@ export function FileSyncClient() {
         patchItem(item.id, { uploadId, relativePath: initiated.relativePath, warning: initiated.warning || (initiated.relativePath && initiated.relativePath !== [item.folder, item.file.name].filter(Boolean).join("/") ? "Máy chủ đã điều chỉnh đường dẫn để tránh trùng tên." : undefined) });
       }
 
-      const partNumbers: number[] = [];
-      for (let index = 0; index < item.totalParts; index += 1) {
-        if (cancelledRef.current.has(item.id)) throw new Error("UPLOAD_CANCELLED");
-        const partNumber = index + 1;
-        const chunk = item.file.slice(index * CHUNK_SIZE, Math.min((index + 1) * CHUNK_SIZE, item.file.size));
-        const response = await withRetry(() =>
-          uploadFetch(`/files/uploads/${uploadId}/parts/${partNumber}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/octet-stream" },
-            body: chunk,
-          }),
-        );
-        await parseResponse(response);
-        partNumbers.push(partNumber);
-        patchItem(item.id, {
-          uploadedParts: partNumber,
-          progress: Math.round((partNumber / item.totalParts) * 94),
-        });
-      }
+      const chunkSize=item.chunkSize??plan(item.file.size).chunk;
+      const partNumbers=await uploadMultipart(item.file.size,chunkSize,item.totalParts,async(index)=>{
+        const partNumber=index+1;
+        const chunk=item.file.slice(index*chunkSize,Math.min((index+1)*chunkSize,item.file.size));
+        const response=await withRetry(()=>uploadFetch("/files/uploads/"+uploadId+"/parts/"+partNumber,{
+          method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:chunk,
+        }),3,()=>cancelledRef.current.has(item.id)||!sameSession(session,tokensRef.current));
+        const result=await parseResponse<{partNumber?:number}>(response);
+        if(result?.partNumber!==undefined&&result.partNumber!==partNumber)throw new Error("Máy chủ trả sai số part.");
+      },p=>patchItem(item.id,{parts:p.states,uploadedParts:p.completed,activeParts:p.active,confirmedBytes:p.confirmedBytes,progress:p.percent}),
+      ()=>cancelledRef.current.has(item.id)||!sameSession(session,tokensRef.current));
 
       if (cancelledRef.current.has(item.id)) throw new Error("UPLOAD_CANCELLED");
       finishingRef.current.add(item.id);
@@ -359,17 +359,17 @@ export function FileSyncClient() {
       });
       const completed = await parseResponse<{ checksum: string; status?: string }>(completedResponse);
       if (completed.status && !["COMPLETED", "AVAILABLE"].includes(completed.status)) throw new Error(`Máy chủ trả về trạng thái ${completed.status}.`);
-      patchItem(item.id, { status: "completed", progress: 100, checksum: completed.checksum });
+      patchItem(item.id, { status: "completed", progress: 100, checksum: completed.checksum,uploadedParts:item.totalParts,activeParts:0,confirmedBytes:item.file.size });
     } catch (error) {
       if (cancelledRef.current.has(item.id)) {
         try {
           if (uploadId) await parseResponse(await uploadFetch(`/files/uploads/${uploadId}/abort`, { method: "POST" }));
-          patchItem(item.id, { status: "cancelled", error: undefined, uploadId: undefined });
+          patchItem(item.id, { status: "cancelled", error: undefined, uploadId: undefined,activeParts:0 });
         } catch (abortError) {
           patchItem(item.id, { status: "failed", error: "Không xác nhận được việc hủy trên máy chủ: " + (abortError instanceof Error ? abortError.message : "Lỗi kết nối.") });
         }
       } else {
-        patchItem(item.id, { status: "failed", error: error instanceof Error ? error.message : "Không thể tải file lên." });
+        patchItem(item.id, { status: "failed", error: !sameSession(session,tokensRef.current)?"Phiên đăng nhập đã thay đổi; upload dừng.":error instanceof Error ? error.message : "Không thể tải file lên." });
       }
     } finally {
       activeRef.current.delete(item.id);
@@ -472,7 +472,7 @@ export function FileSyncClient() {
         </section>
 
         <section className="upload-card">
-          <div className="section-heading"><div><p className="eyebrow">THÊM FILE MỚI</p><h2>Thả file vào đây</h2></div><span className="chunk-pill">Part 8 MB</span></div>
+          <div className="section-heading"><div><p className="eyebrow">THÊM FILE MỚI</p><h2>Thả file vào đây</h2></div><span className="chunk-pill">Part 8 MiB+ · tối đa 4 luồng</span></div>
           <div
             className={`dropzone ${dragging ? "dragging" : ""}`}
             onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
@@ -486,7 +486,7 @@ export function FileSyncClient() {
             <input ref={inputRef} type="file" multiple hidden onChange={handleFileInput} />
             <div className="upload-glyph">↑</div>
             <strong>Kéo thả file hoặc <u>chọn từ máy</u></strong>
-            <span>Mỗi file được chia nhỏ để dễ dàng tiếp tục khi mạng không ổn định.</span>
+            <span>File lớn được chia part và truyền song song tối đa 4 luồng; từng phần có trạng thái riêng.</span>
           </div>
           <div className="folder-row">
             <label>Thư mục đích<input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Documents/Projects" /></label>
@@ -507,8 +507,8 @@ export function FileSyncClient() {
                   <div className="file-type">{item.file.name.split(".").pop()?.slice(0, 4).toUpperCase() || "FILE"}</div>
                   <div className="file-main">
                     <div className="file-title"><strong title={item.file.name}>{item.file.name}</strong><span>{formatBytes(item.file.size)} · {item.folder || "Thư mục gốc"}</span></div>
-                    <div className="progress-track"><i style={{ width: `${item.progress}%` }} className={item.status} /></div>
-                    <div className="file-meta"><span className={`status ${item.status}`}>{statusLabel(item.status)}</span><span>{item.uploadedParts}/{item.totalParts} part</span><b>{item.progress}%</b></div>
+                    {item.totalParts>1?<div className="multipart-track" role="progressbar" aria-label="Tiến độ part" aria-valuenow={item.progress} aria-valuemin={0} aria-valuemax={100}>{segments(item.parts||[],item.totalParts).map(seg=><span key={seg.from} className={seg.failed?"part failed":seg.active?"part active":"part"} style={{flexGrow:seg.size}} title={"Part "+seg.from+(seg.to===seg.from?"":"–"+seg.to)+": "+seg.done+" hoàn tất, "+seg.active+" đang tải"}><i style={{width:(item.status==="completed"?100:seg.ratio*100)+"%"}}/></span>)}</div>:<div className="progress-track"><i style={{width:item.progress+"%"}} className={item.status}/></div>}
+                    <div className="file-meta"><span className={`status ${item.status}`}>{statusLabel(item.status)}</span><span>{item.uploadedParts}/{item.totalParts} part{item.activeParts? " · "+item.activeParts+" luồng đang tải":""}{item.confirmedBytes!==undefined?" · "+formatBytes(item.confirmedBytes)+"/"+formatBytes(item.file.size)+" xác nhận":""}</span><b>{item.progress}%</b></div>
                     {item.relativePath && <p className="checksum" title={item.relativePath}>Cloud: {item.relativePath}</p>}
                     {item.warning && <p className="notice">{item.warning}</p>}
                     {item.error && <p className="row-error">{item.error}</p>}

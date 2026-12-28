@@ -22,6 +22,9 @@ public class FileService {
  private final IFileStorageService fileStorageService;
  private final UploadTimeoutPort timeout;
  private final org.example.file_sync_service.file_context.application.port.UploadAdmissionPolicy admission;
+ private final UploadOperationGate uploadGate;
+ private final org.example.file_sync_service.file_context.application.port.PartReservationPort reservations;
+ private final org.springframework.transaction.PlatformTransactionManager transactions;
  @Transactional public UploadInitiationResponse initiateMultipartUpload(UUID userId,String deviceId,UploadRequest request){
   required(userId,"USER_ID_REQUIRED");
   if(deviceId==null||deviceId.isBlank()||deviceId.length()>128||deviceId.contains("/")||deviceId.contains("\\")||deviceId.chars().anyMatch(Character::isISOControl))throw bad("INVALID_DEVICE_ID","A valid device ID is required");
@@ -38,16 +41,35 @@ public class FileService {
   SyncedFile file=SyncedFile.register(userId,deviceId,chosen.value(),key,request.size,checksum);file.markInitiated();SyncedFile saved=fileRepository.save(file);timeout.addOrRefreshUploadTimeout(saved.getId());
   return new UploadInitiationResponse(saved.getId(),saved.getObjectKey(),fileStorageService.bucketName(),saved.getStatus(),saved.getRelativePath(),warning);
  }
- @Transactional public UploadPartResponse uploadPart(UUID userId,UUID id,int partNumber,InputStream data,long size){
+ public UploadPartResponse uploadPart(UUID userId,UUID id,int partNumber,InputStream data,long size){
   if(partNumber<1||partNumber>MAX_PARTS)throw bad("INVALID_PART_NUMBER","Part number must be between 1 and 10000");
-  if(data==null||size<=0)throw bad("INVALID_PART_DATA","Part data must not be empty");
-  SyncedFile file=ownedForUpdate(userId,id);
-  if(!file.isAcceptingParts())throw conflict("UPLOAD_NOT_ACCEPTING_PARTS","Upload session cannot accept parts in status "+file.getStatus());
-  if(size>file.getSize())throw bad("INVALID_PART_SIZE","Part cannot exceed declared file size");
-  String etag=fileStorageService.uploadPart(file.getObjectKey(),partNumber,data,size);file.markUploading();fileRepository.save(file);timeout.addOrRefreshUploadTimeout(id);
-  return new UploadPartResponse(id,partNumber,etag,file.getStatus());
+  if(data==null||size<=0||size>64L*1024*1024)throw bad("INVALID_PART_DATA","Part data must be between 1 byte and 64 MiB");
+  return uploadGate.part(id,partNumber,()->{
+   SyncedFile file=tx().execute(ignored->{
+    SyncedFile found=ownedForUpdate(userId,id);
+    if(!found.isAcceptingParts())throw conflict("UPLOAD_NOT_ACCEPTING_PARTS","Upload session cannot accept parts in status "+found.getStatus());
+    if(size>found.getSize())throw bad("INVALID_PART_SIZE","Part cannot exceed declared file size");
+    reservations.reserve(id,partNumber,size,found.getSize());
+    if(found.getStatus()==FileStatus.INITIATED){found.markUploading();fileRepository.save(found);}
+    return found;
+   });
+   timeout.addOrRefreshUploadTimeout(id);
+   String etag=fileStorageService.uploadPart(file.getObjectKey(),partNumber,data,size);
+   timeout.addOrRefreshUploadTimeout(id);
+   return new UploadPartResponse(id,partNumber,etag,FileStatus.UPLOADING);
+  });
  }
- @Transactional(noRollbackFor=UploadIntegrityException.class) public UploadCompletionResponse completeMultipartUpload(UUID userId,UUID id,CompleteUploadRequest request){
+ private org.springframework.transaction.support.TransactionTemplate tx(){return new org.springframework.transaction.support.TransactionTemplate(transactions);}
+ public UploadCompletionResponse completeMultipartUpload(UUID userId,UUID id,CompleteUploadRequest request){
+  return uploadGate.exclusive(id,()->{
+   var expectedFailure=new java.util.concurrent.atomic.AtomicReference<UploadIntegrityException>();
+   UploadCompletionResponse result=tx().execute(ignored->{try{return completeInside(userId,id,request);}catch(UploadIntegrityException failure){expectedFailure.set(failure);return null;}});
+   if(expectedFailure.get()!=null)throw expectedFailure.get();
+   return result;
+  });
+ }
+ private UploadCompletionResponse completeInside(UUID userId,UUID id,CompleteUploadRequest request){
+
   if(request==null||request.partNumbers()==null)throw bad("PARTS_REQUIRED","Part numbers are required");
   SyncedFile file=ownedForUpdate(userId,id);
   // Idempotent completion: retry following a lost HTTP response returns the verified file.
@@ -63,20 +85,19 @@ public class FileService {
   if(empty){fileStorageService.createEmpty(key);actualSize=0;}else actualSize=fileStorageService.composeParts(key,parts);
   String actualChecksum=fileStorageService.computeChecksum(key);String required=declared!=null?declared:expected;
   if(actualSize!=file.getSize()||(required!=null&&!required.equalsIgnoreCase(actualChecksum))){
-   file.markChecksumMismatch();fileRepository.save(file);timeout.removeUploadTimeout(id);fileStorageService.deleteUploadParts(key);fileStorageService.deleteInvalidObject(key);
+   file.markChecksumMismatch();fileRepository.save(file);timeout.removeUploadTimeout(id);fileStorageService.deleteUploadParts(key);reservations.clear(id);fileStorageService.deleteInvalidObject(key);
    throw new UploadIntegrityException(actualSize!=file.getSize()?"SIZE_MISMATCH":"CHECKSUM_MISMATCH","Received content does not match the declared size or checksum");
   }
-  file.completeUpload(actualSize,actualChecksum);SyncedFile saved=fileRepository.save(file);timeout.removeUploadTimeout(id);fileStorageService.deleteUploadParts(key);return completion(saved);
+  file.completeUpload(actualSize,actualChecksum);SyncedFile saved=fileRepository.save(file);timeout.removeUploadTimeout(id);fileStorageService.deleteUploadParts(key);reservations.clear(id);return completion(saved);
  }
- @Transactional public void abortMultipartUpload(UUID userId,UUID id){
-  SyncedFile file=ownedForUpdate(userId,id);if(file.getStatus()==FileStatus.ABORTED)return;
-  if(!file.isInProgress())throw conflict("UPLOAD_NOT_ABORTABLE","Upload session cannot be aborted in status "+file.getStatus());
-  abort(file);
+ public void abortMultipartUpload(UUID userId,UUID id){
+  uploadGate.exclusive(id,()->{tx().executeWithoutResult(ignored->{SyncedFile file=ownedForUpdate(userId,id);if(file.getStatus()==FileStatus.ABORTED)return;
+   if(!file.isInProgress())throw conflict("UPLOAD_NOT_ABORTABLE","Upload session cannot be aborted in status "+file.getStatus());abort(file);});return null;});
  }
- @Transactional public void abortMultipartUploadTimeOut(UUID id){
-  if(id==null)return;fileRepository.findByIdForUpdate(id).filter(SyncedFile::isInProgress).filter(f->!timeout.isActive(id)).ifPresent(this::abort);
+ public void abortMultipartUploadTimeOut(UUID id){
+  if(id==null)return;uploadGate.exclusive(id,()->{tx().executeWithoutResult(ignored->fileRepository.findByIdForUpdate(id).filter(SyncedFile::isInProgress).filter(f->!timeout.isActive(id)).ifPresent(this::abort));return null;});
  }
- private void abort(SyncedFile file){file.markAborted();fileRepository.save(file);timeout.removeUploadTimeout(file.getId());fileStorageService.deleteUploadParts(file.getObjectKey());}
+ private void abort(SyncedFile file){file.markAborted();fileRepository.save(file);timeout.removeUploadTimeout(file.getId());fileStorageService.deleteUploadParts(file.getObjectKey());reservations.clear(file.getId());}
  private SyncedFile ownedForUpdate(UUID userId,UUID id){required(userId,"USER_ID_REQUIRED");required(id,"UPLOAD_ID_REQUIRED");return fileRepository.findByIdForUpdate(id).filter(f->f.isOwnedBy(userId)).orElseThrow(()->new AppException("UPLOAD_NOT_FOUND","Upload session not found",ErrorType.NOT_FOUND));}
  private UploadCompletionResponse completion(SyncedFile f){return new UploadCompletionResponse(f.getId(),f.getObjectKey(),f.getSize(),f.getChecksum(),f.getStatus());}
  private static void required(Object x,String code){if(x==null)throw bad(code,"Required ID is missing");}

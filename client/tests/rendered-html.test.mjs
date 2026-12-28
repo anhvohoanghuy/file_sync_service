@@ -36,9 +36,11 @@ test("client implements current authentication and multipart endpoints", async (
   assert.match(source, /\/auth\/\$\{authMode\}/);
   assert.match(source, /\/auth\/refresh/);
   assert.match(source, /\/files\/uploads/);
-  assert.match(source, /\/parts\/\$\{partNumber\}/);
+  assert.match(source, /\/parts\/"\+partNumber/);
   assert.match(source, /\/complete/);
   assert.match(source, /\/abort/);
-  assert.match(source, /const CHUNK_SIZE = 8 \* 1024 \* 1024/);
+  const multipart=await readFile(new URL("../app/multipart.ts",import.meta.url),"utf8");
+  assert.match(multipart,/DEFAULT_CHUNK_SIZE=8\*1024\*1024/);
+  assert.match(source,/uploadMultipart\(/);
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
 });

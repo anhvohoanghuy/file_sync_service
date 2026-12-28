@@ -54,6 +54,6 @@ test("cloud actions use real authenticated backend requests and never fabricate 
   assert.match(panel, /role="alertdialog"/);
   assert.match(panel, /không tự theo dõi thư mục/);
   assert.match(client, /headers\.set\("Authorization"/);
-  assert.match(client, /Math\.ceil\(file\.size \/ CHUNK_SIZE\)/);
+  assert.match(client, /plan\(file\.size\)\.count/);
   assert.match(client, /body: JSON\.stringify\(\{ partNumbers, expectedChecksum: null \}\)/);
 });

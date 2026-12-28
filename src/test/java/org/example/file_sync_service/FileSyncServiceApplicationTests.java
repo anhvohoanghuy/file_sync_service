@@ -30,6 +30,7 @@ class FileSyncServiceApplicationTests {
  @LocalServerPort int port;
  @Autowired ObjectMapper mapper;
  @Autowired JdbcTemplate jdbc;
+ @Autowired IFileStorageService storage;
  HttpClient client=HttpClient.newHttpClient();
  @Test void authFileLifecycleAndOwnership() throws Exception {
   JsonNode a=register("alice"),b=register("bob");String access=a.get("accessToken").asString(),other=b.get("accessToken").asString(),refresh=a.get("refreshToken").asString();
@@ -100,6 +101,32 @@ class FileSyncServiceApplicationTests {
   String result=callback.headers().firstValue("Location").orElseThrow();assertThat(result).isEqualTo("/auth/google/result?status=ok");
   assertThat(req("GET",result,null,null,null).body()).contains("Google verified").doesNotContain("accessToken","refreshToken");
   assertThat(client.send(request,HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
+ }
+ @Test void partsReallyOverlapAndCompletionWaitsForAllWrites() throws Exception {
+  var registered=register("paralleluser");String access=registered.get("accessToken").asString();
+  var init=req("POST","/files/uploads",access,"{\"path\":\"docs\",\"fileName\":\"parallel.bin\",\"size\":6}","dev-parallel");assertThat(init.statusCode()).isEqualTo(200);
+  String id=json(init).get("fileUploadId").asString();
+  var fake=(FakeStorage)storage;fake.blockKey="parallel.bin";fake.entered=new java.util.concurrent.CountDownLatch(2);fake.release=new java.util.concurrent.CountDownLatch(1);
+  var pool=java.util.concurrent.Executors.newFixedThreadPool(3);
+  try{
+   var a=pool.submit(()->req("PUT","/files/uploads/"+id+"/parts/1",access,"abc",null));
+   var b=pool.submit(()->req("PUT","/files/uploads/"+id+"/parts/2",access,"def",null));
+   assertThat(fake.entered.await(7,java.util.concurrent.TimeUnit.SECONDS)).as("two part writes simultaneously inside storage").isTrue();
+   var c=pool.submit(()->req("POST","/files/uploads/"+id+"/complete",access,"{\"partNumbers\":[1,2]}",null));
+   Thread.sleep(250);assertThat(c.isDone()).as("compose waits for active writes").isFalse();
+   fake.release.countDown();
+   assertThat(a.get(10,java.util.concurrent.TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+   assertThat(b.get(10,java.util.concurrent.TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+   var result=c.get(10,java.util.concurrent.TimeUnit.SECONDS);assertThat(result.statusCode()).as(result.body()).isEqualTo(200);
+   assertThat(json(result).get("status").asString()).isEqualTo("COMPLETED");
+   assertThat(req("GET","/files/"+id+"/download",access,null,null).body()).isEqualTo("abcdef");
+   var next=req("POST","/files/uploads",access,"{\"path\":\"docs\",\"fileName\":\"limit.bin\",\"size\":5}","dev-parallel");String limited=json(next).get("fileUploadId").asString();
+   assertThat(req("PUT","/files/uploads/"+limited+"/parts/1",access,"abc",null).statusCode()).isEqualTo(200);
+   assertThat(req("PUT","/files/uploads/"+limited+"/parts/1",access,"abc",null).statusCode()).isEqualTo(200);
+   assertThat(req("PUT","/files/uploads/"+limited+"/parts/2",access,"def",null).statusCode()).isEqualTo(409);
+   assertThat(req("POST","/files/uploads/"+limited+"/abort",access,null,null).statusCode()).isEqualTo(204);
+
+  }finally{fake.release.countDown();fake.blockKey=null;pool.shutdownNow();}
  }
  @Test void adminDashboardHasIsolatedSessionCsrfUserPolicyAndAudit() throws Exception {
   var regular=register("adminpolicyuser");String access=regular.get("accessToken").asString(), refresh=regular.get("refreshToken").asString();
@@ -177,10 +204,11 @@ class FileSyncServiceApplicationTests {
  }
  static class FakeStorage implements IFileStorageService {
   Map<String,byte[]> objects=new ConcurrentHashMap<>();
+  volatile String blockKey;volatile java.util.concurrent.CountDownLatch entered,release;
   public String bucketName(){return "isolated-test";}
   public InputStream open(String key){return new ByteArrayInputStream(Objects.requireNonNull(objects.get(key)));}
   public void createEmpty(String key){objects.put(key,new byte[0]);}
-  public String uploadPart(String key,int part,InputStream data,long size){try{byte[] b=data.readAllBytes();objects.put(key+".parts/"+part,b);return "test-etag";}catch(IOException e){throw new UncheckedIOException(e);}}
+  public String uploadPart(String key,int part,InputStream data,long size){try{if(blockKey!=null&&key.endsWith(blockKey)){entered.countDown();try{if(!release.await(15,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("Part barrier timed out");}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new IllegalStateException(ex);}}byte[] b=data.readAllBytes();objects.put(key+".parts/"+part,b);return "test-etag";}catch(IOException e){throw new UncheckedIOException(e);}}
   public long composeParts(String key,List<Integer> parts){var out=new ByteArrayOutputStream();for(int n:parts)out.writeBytes(Objects.requireNonNull(objects.get(key+".parts/"+n)));byte[] b=out.toByteArray();objects.put(key,b);return b.length;}
   public String computeChecksum(String key){try{return "sha256:"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(objects.get(key)));}catch(Exception e){throw new IllegalStateException(e);}}
   public void deleteParts(String key,List<Integer> parts){for(int n:parts)objects.remove(key+".parts/"+n);}
