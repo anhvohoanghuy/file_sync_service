@@ -2,6 +2,7 @@ package org.example.file_sync_service.config;
 
 import org.example.file_sync_service.file_context.infrastructure.cache.UploadSessionExpirationListener;
 import org.springframework.context.annotation.Bean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -33,6 +34,7 @@ public class RedisConfig {
     }
 
     @Bean
+    @ConditionalOnProperty(name="app.redis.expiration-listener-enabled",havingValue="true",matchIfMissing=true)
     public RedisMessageListenerContainer redisMessageListenerContainer(
             RedisConnectionFactory connectionFactory,
             UploadSessionExpirationListener expirationListener) {

@@ -1,13 +1,116 @@
 package org.example.file_sync_service;
-
-import org.junit.jupiter.api.Test;
+import org.example.file_sync_service.file_context.application.port.IFileStorageService;
+import org.example.file_sync_service.file_context.application.port.UploadTimeoutPort;
+import io.github.anhvohoanghuy.identityauth.auth.domain.model.TokenKey;
+import org.junit.jupiter.api.*;
 import org.springframework.boot.test.context.SpringBootTest;
-
-@SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import java.net.URI;
+import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.security.MessageDigest;
+import static org.assertj.core.api.Assertions.*;
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
+ "spring.datasource.url=jdbc:h2:mem:syncfile_ddd_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
+ "spring.datasource.username=sa","spring.datasource.password=","spring.datasource.driver-class-name=org.h2.Driver",
+ "spring.jpa.hibernate.ddl-auto=create-drop","spring.jpa.database-platform=org.hibernate.dialect.H2Dialect","spring.jpa.show-sql=false",
+ "minio.auto-create-bucket=false","minio.endpoint=http://127.0.0.1:1","minio.access-key=test-only","minio.secret-key=test-only-secret","minio.bucket=isolated-test",
+ "app.redis.expiration-listener-enabled=false","jwt.secret=isolated-test-not-a-production-key-1234567890000000000","jwt.access-expiration=600000","jwt.refresh-expiration=3600000"})
 class FileSyncServiceApplicationTests {
-
-    @Test
-    void contextLoads() {
-    }
-
+ @LocalServerPort int port;
+ @Autowired ObjectMapper mapper;
+ @Autowired JdbcTemplate jdbc;
+ HttpClient client=HttpClient.newHttpClient();
+ @Test void authFileLifecycleAndOwnership() throws Exception {
+  JsonNode a=register("alice"),b=register("bob");String access=a.get("accessToken").asString(),other=b.get("accessToken").asString(),refresh=a.get("refreshToken").asString();
+  assertThat(jdbc.queryForObject("select count(*) from refresh_tokens where token=?",Long.class,refresh)).isZero();assertThat(jdbc.queryForObject("select count(*) from refresh_tokens where token=?",Long.class,TokenKey.hash(refresh))).isEqualTo(1);
+  var me=req("GET","/users/me",access,null,null);assertThat(me.statusCode()).isEqualTo(200);String userId=json(me).get("id").asString();assertThat(req("GET","/users/"+userId,other,null,null).statusCode()).isEqualTo(404);
+  var init=req("POST","/files/uploads",access,"{\"path\":\"docs\",\"fileName\":\"sample.txt\",\"size\":3}","dev-a");assertThat(init.statusCode()).isEqualTo(200);String id=json(init).get("fileUploadId").asString();
+  assertThat(req("PUT","/files/uploads/"+id+"/parts/1",other,"abc",null).statusCode()).isEqualTo(404);
+  assertThat(req("PUT","/files/uploads/"+id+"/parts/1",access,"abc",null).statusCode()).isEqualTo(200);
+  var complete=req("POST","/files/uploads/"+id+"/complete",access,"{\"partNumbers\":[1]}",null);assertThat(complete.statusCode()).isEqualTo(200);assertThat(json(complete).get("status").asString()).isEqualTo("COMPLETED");
+  assertThat(req("POST","/files/uploads/"+id+"/complete",access,"{\"partNumbers\":[1]}",null).statusCode()).isEqualTo(200);
+  assertThat(json(req("GET","/files",other,null,null)).size()).isZero();assertThat(json(req("GET","/files",access,null,null)).size()).isEqualTo(1);
+  var downloaded=req("GET","/files/"+id+"/download",access,null,null);assertThat(downloaded.statusCode()).isEqualTo(200);assertThat(downloaded.body()).isEqualTo("abc");assertThat(req("GET","/files/"+id+"/download",other,null,null).statusCode()).isEqualTo(404);
+  assertThat(req("DELETE","/files/"+id,access,null,null).statusCode()).isEqualTo(204);assertThat(req("GET","/files/"+id+"/download",access,null,null).statusCode()).isEqualTo(409);assertThat(json(req("GET","/files/"+id,access,null,null)).get("status").asString()).isEqualTo("DELETED");
+  var empty=req("POST","/files/uploads",access,"{\"path\":\"docs\",\"fileName\":\"empty.txt\",\"size\":0}","dev-a");String emptyId=json(empty).get("fileUploadId").asString();assertThat(req("POST","/files/uploads/"+emptyId+"/complete",access,"{\"partNumbers\":[]}",null).statusCode()).isEqualTo(200);
+  var bad=req("POST","/files/uploads",access,"{\"fileName\":\"wrong.txt\",\"size\":5}","dev-a");String badId=json(bad).get("fileUploadId").asString();assertThat(req("PUT","/files/uploads/"+badId+"/parts/1",access,"abc",null).statusCode()).isEqualTo(200);assertThat(req("POST","/files/uploads/"+badId+"/complete",access,"{\"partNumbers\":[1]}",null).statusCode()).isEqualTo(409);assertThat(json(req("GET","/files/"+badId,access,null,null)).get("status").asString()).isEqualTo("CHECKSUM_MISMATCH");
+  var next=req("POST","/auth/refresh",null,"{\"refreshToken\":\""+refresh+"\"}",null);assertThat(next.statusCode()).isEqualTo(200);String nextRefresh=json(next).get("refreshToken").asString();
+  assertThat(req("POST","/auth/refresh",null,"{\"refreshToken\":\""+refresh+"\"}",null).statusCode()).isEqualTo(401);assertThat(req("POST","/auth/refresh",null,"{\"refreshToken\":\""+nextRefresh+"\"}",null).statusCode()).isEqualTo(401);
+ }
+ @Test void googleAuthPreservesOwnerAndRequiresExplicitLink() throws Exception {
+  var local=register("googleowner"); String access=local.get("accessToken").asString();
+  String before=json(req("GET","/users/me",access,null,null)).get("id").asString();
+  String nonce=json(req("POST","/auth/google/challenge",null,null,null)).get("nonce").asString();
+  String payload="{\"credential\":\"owner\",\"nonce\":\""+nonce+"\"}";
+  assertThat(req("POST","/auth/google/login",null,payload,null).statusCode()).isEqualTo(409);
+  nonce=json(req("POST","/auth/google/challenge",null,null,null)).get("nonce").asString();
+  payload="{\"credential\":\"owner\",\"nonce\":\""+nonce+"\",\"password\":\"test-pass-123\"}";
+  assertThat(req("POST","/auth/google/link",null,payload,null).statusCode()).isEqualTo(401);
+  assertThat(req("POST","/auth/google/link",access,payload,null).statusCode()).isEqualTo(204);
+  nonce=json(req("POST","/auth/google/challenge",null,null,null)).get("nonce").asString();
+  payload="{\"credential\":\"owner\",\"nonce\":\""+nonce+"\"}";
+  var login=req("POST","/auth/google/login",null,payload,null);assertThat(login.statusCode()).as(login.body()).isEqualTo(200);
+  String reused=json(login).get("accessToken").asString();assertThat(json(req("GET","/users/me",reused,null,null)).get("id").asString()).isEqualTo(before);
+  assertThat(req("POST","/auth/google/login",null,payload,null).statusCode()).isEqualTo(401);
+  nonce=json(req("POST","/auth/google/challenge",null,null,null)).get("nonce").asString();
+  payload="{\"credential\":\"new\",\"nonce\":\""+nonce+"\"}";
+  var created=req("POST","/auth/google/login",null,payload,null);assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
+  String newId=json(req("GET","/users/me",json(created).get("accessToken").asString(),null,null)).get("id").asString();assertThat(newId).isNotEqualTo(before);
+ }
+ @Test void desktopGoogleRelayAuthenticatesOnlyWithPkce() throws Exception {
+  String verifier="C".repeat(43), challenge=Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
+  var started=req("POST","/auth/google/desktop/start",null,"{\"challenge\":\""+challenge+"\"}",null);assertThat(started.statusCode()).isEqualTo(200);String id=json(started).get("id").asString();
+  assertThat(req("GET","/auth/google/desktop/browser?flow="+id,null,null,null).statusCode()).isEqualTo(200);
+  assertThat(req("GET","/auth/google/desktop/page.js",null,null,null).statusCode()).isEqualTo(200);
+  String query="{\"id\":\""+id+"\"}";
+  assertThat(req("POST","/auth/google/desktop/info",null,query,null).statusCode()).isEqualTo(200);
+  String exchange="{\"id\":\""+id+"\",\"verifier\":\""+verifier+"\"}";
+  assertThat(req("POST","/auth/google/desktop/exchange",null,exchange,null).statusCode()).isEqualTo(202);
+  assertThat(req("POST","/auth/google/desktop/complete",null,"{\"id\":\""+id+"\",\"credential\":\"new\"}",null).statusCode()).isEqualTo(204);
+  assertThat(req("POST","/auth/google/desktop/exchange",null,"{\"id\":\""+id+"\",\"verifier\":\""+("B".repeat(43))+"\"}",null).statusCode()).isEqualTo(401);
+  var success=req("POST","/auth/google/desktop/exchange",null,exchange,null);assertThat(success.statusCode()).as(success.body()).isEqualTo(200);
+  assertThat(req("GET","/users/me",json(success).get("accessToken").asString(),null,null).statusCode()).isEqualTo(200);
+  assertThat(req("POST","/auth/google/desktop/exchange",null,exchange,null).statusCode()).isEqualTo(401);
+ }
+ private JsonNode register(String name)throws Exception{var r=req("POST","/auth/register",null,"{\"username\":\""+name+"\",\"email\":\""+name+"@example.test\",\"password\":\"test-pass-123\"}",null);assertThat(r.statusCode()).as(r.body()).isEqualTo(201);return json(r);}
+ private JsonNode json(HttpResponse<String> r){return mapper.readTree(r.body());}
+ private HttpResponse<String> req(String method,String path,String token,String body,String device)throws Exception{
+  var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path));if(token!=null)builder.header("Authorization","Bearer "+token);if(device!=null)builder.header("X-Device-Id",device);if(body!=null)builder.header("Content-Type",method.equals("PUT")?"application/octet-stream":"application/json");return client.send(builder.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString());
+ }
+ @TestConfiguration static class ExternalTestAdapters {
+  @Bean @Primary org.example.file_sync_service.auth.application.port.GoogleTokenVerifier fakeGoogle() {
+    return new org.example.file_sync_service.auth.application.port.GoogleTokenVerifier() {
+     public boolean enabled(){return true;} public String clientId(){return "fake.apps.googleusercontent.com";}
+     public io.github.anhvohoanghuy.identityauth.identity_context.application.api.VerifiedExternalIdentity verify(String credential,String nonce){
+       if(nonce==null||!(credential.equals("owner")||credential.equals("new")))throw new io.github.anhvohoanghuy.identityauth.common.exception.AppException("GOOGLE_TOKEN_INVALID","Invalid token",io.github.anhvohoanghuy.identityauth.common.exception.ErrorType.UNAUTHORIZED);
+       return new io.github.anhvohoanghuy.identityauth.identity_context.application.api.VerifiedExternalIdentity(credential,credential.equals("owner")?"googleowner@example.test":"new@gmail.com","Google user",true);
+     }
+    };
+  }
+  @Bean @Primary IFileStorageService fakeStorage(){return new FakeStorage();}
+  @Bean @Primary UploadTimeoutPort fakeTimeout(){return new UploadTimeoutPort(){private final Set<UUID> ids=ConcurrentHashMap.newKeySet();public void addOrRefreshUploadTimeout(UUID id){ids.add(id);}public void removeUploadTimeout(UUID id){ids.remove(id);}public boolean isActive(UUID id){return ids.contains(id);}};}
+ }
+ static class FakeStorage implements IFileStorageService {
+  Map<String,byte[]> objects=new ConcurrentHashMap<>();
+  public String bucketName(){return "isolated-test";}
+  public InputStream open(String key){return new ByteArrayInputStream(Objects.requireNonNull(objects.get(key)));}
+  public void createEmpty(String key){objects.put(key,new byte[0]);}
+  public String uploadPart(String key,int part,InputStream data,long size){try{byte[] b=data.readAllBytes();objects.put(key+".parts/"+part,b);return "test-etag";}catch(IOException e){throw new UncheckedIOException(e);}}
+  public long composeParts(String key,List<Integer> parts){var out=new ByteArrayOutputStream();for(int n:parts)out.writeBytes(Objects.requireNonNull(objects.get(key+".parts/"+n)));byte[] b=out.toByteArray();objects.put(key,b);return b.length;}
+  public String computeChecksum(String key){try{return "sha256:"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(objects.get(key)));}catch(Exception e){throw new IllegalStateException(e);}}
+  public void deleteParts(String key,List<Integer> parts){for(int n:parts)objects.remove(key+".parts/"+n);}
+  public void deleteUploadParts(String key){objects.keySet().removeIf(k->k.startsWith(key+".parts/"));}
+  public void deleteInvalidObject(String key){objects.remove(key);}
+ }
 }

@@ -1,6 +1,7 @@
 package org.example.file_sync_service.file_context.infrastructure.cache;
 
 import java.time.Duration;
+import org.example.file_sync_service.file_context.application.port.UploadTimeoutPort;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -9,7 +10,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 @RequiredArgsConstructor
-public class FileUploadRedisService {
+public class FileUploadRedisService implements UploadTimeoutPort {
 
   static final String UPLOAD_TIMEOUT_KEY_PREFIX = "file-upload:timeout:";
   private static final Duration UPLOAD_TIMEOUT = Duration.ofMinutes(10);
@@ -26,6 +27,8 @@ public class FileUploadRedisService {
   public void removeUploadTimeout(UUID fileUploadId) {
     redisTemplate.delete(timeoutKey(fileUploadId));
   }
+
+  @Override public boolean isActive(UUID id) {return Boolean.TRUE.equals(redisTemplate.hasKey(timeoutKey(id)));}
 
   Optional<UUID> extractFileUploadId(String expiredKey) {
     if (expiredKey == null || !expiredKey.startsWith(UPLOAD_TIMEOUT_KEY_PREFIX)) {

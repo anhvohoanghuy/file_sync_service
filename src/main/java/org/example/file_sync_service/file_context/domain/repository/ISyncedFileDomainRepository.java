@@ -13,6 +13,8 @@ import org.example.file_sync_service.file_context.domain.model.enums.FileStatus;
 public interface ISyncedFileDomainRepository {
 
   Optional<SyncedFile> findById(UUID id);
+  Optional<SyncedFile> findByIdForUpdate(UUID id);
+  List<SyncedFile> findAllByUserId(UUID userId);
 
   Optional<SyncedFile> findByObjectKey(String objectKey);
 

@@ -1,2 +1,7 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+
+# Preserve exact Maven artifacts and published checksums.
+vendor/maven/** -text
+vendor/maven/**/*.sha* text eol=lf
+vendor/maven/PROVENANCE.txt text eol=lf

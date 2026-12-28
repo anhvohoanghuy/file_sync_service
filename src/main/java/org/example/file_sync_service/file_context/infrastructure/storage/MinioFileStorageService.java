@@ -1,6 +1,14 @@
 package org.example.file_sync_service.file_context.infrastructure.storage;
 
+import io.github.anhvohoanghuy.identityauth.common.exception.ErrorType;
+
 import io.minio.ComposeObjectArgs;
+import io.minio.CopyObjectArgs;
+import io.minio.ListObjectsArgs;
+import io.minio.Result;
+import io.minio.messages.Item;
+import java.io.ByteArrayInputStream;
+import lombok.extern.slf4j.Slf4j;
 import io.minio.GetObjectArgs;
 import io.minio.GetObjectResponse;
 import io.minio.MinioClient;
@@ -13,10 +21,10 @@ import java.io.InputStream;
 import java.security.MessageDigest;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.example.file_sync_service.common.exception.AppException;
+import io.github.anhvohoanghuy.identityauth.common.exception.AppException;
 import org.example.file_sync_service.config.MinioProperties;
-import org.example.file_sync_service.file_context.domain.service.IFileStorageService;
-import org.springframework.http.HttpStatus;
+import org.example.file_sync_service.file_context.application.port.IFileStorageService;
+
 import org.springframework.stereotype.Service;
 
 /**
@@ -24,6 +32,7 @@ import org.springframework.stereotype.Service;
  * dạng {@code {objectKey}.parts/{partNumber}} để bước hoàn tất có thể ghép lại.
  */
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class MinioFileStorageService implements IFileStorageService {
 
@@ -31,6 +40,23 @@ public class MinioFileStorageService implements IFileStorageService {
 
   private final MinioClient minioClient;
   private final MinioProperties minioProperties;
+
+  @Override public String bucketName(){return minioProperties.getBucket();}
+  @Override public InputStream open(String objectKey){
+    try{return minioClient.getObject(GetObjectArgs.builder().bucket(bucketName()).object(objectKey).build());}
+    catch(Exception e){log.warn("Storage download failed",e);throw new AppException("DOWNLOAD_FAILED","Unable to read stored file",ErrorType.SERVICE_UNAVAILABLE);}
+  }
+  @Override public void createEmpty(String objectKey){
+    try{minioClient.putObject(PutObjectArgs.builder().bucket(bucketName()).object(objectKey).stream(new ByteArrayInputStream(new byte[0]),0L,-1L).contentType(OCTET_STREAM).build());}
+    catch(Exception e){log.warn("Empty file creation failed",e);throw new AppException("UPLOAD_FAILED","Unable to store empty file",ErrorType.SERVICE_UNAVAILABLE);}
+  }
+  @Override public void deleteUploadParts(String objectKey){
+    String prefix=objectKey+".parts/";
+    try{for(Result<Item> item:minioClient.listObjects(ListObjectsArgs.builder().bucket(bucketName()).prefix(prefix).recursive(true).build())){String key=item.get().objectName();if(key.startsWith(prefix))removeBestEffort(key);}}
+    catch(Exception e){log.warn("Upload part cleanup failed",e);}
+  }
+  @Override public void deleteInvalidObject(String objectKey){removeBestEffort(objectKey);}
+  private void removeBestEffort(String objectKey){try{minioClient.removeObject(RemoveObjectArgs.builder().bucket(bucketName()).object(objectKey).build());}catch(Exception e){log.warn("Storage cleanup failed",e);}}
 
   @Override
   public String uploadPart(String objectKey, int partNumber, InputStream data, long size) {
@@ -48,8 +74,8 @@ public class MinioFileStorageService implements IFileStorageService {
     } catch (Exception e) {
       throw new AppException(
           "PART_UPLOAD_FAILED",
-          "Failed to upload part " + partNumber + ": " + e.getMessage(),
-          HttpStatus.INTERNAL_SERVER_ERROR);
+          "Failed to upload part " + partNumber,
+          ErrorType.INTERNAL_SERVER_ERROR);
     }
   }
 
@@ -66,16 +92,17 @@ public class MinioFileStorageService implements IFileStorageService {
                         .build())
             .toList();
     try {
-      minioClient.composeObject(
-          ComposeObjectArgs.builder().bucket(bucket).object(objectKey).sources(sources).build());
+      if(partNumbers.size()==1){
+        minioClient.copyObject(CopyObjectArgs.builder().bucket(bucket).object(objectKey).source(SourceObject.builder().bucket(bucket).object(partObjectKey(objectKey,partNumbers.get(0))).build()).build());
+      }else{minioClient.composeObject(ComposeObjectArgs.builder().bucket(bucket).object(objectKey).sources(sources).build());}
       return minioClient
           .statObject(StatObjectArgs.builder().bucket(bucket).object(objectKey).build())
           .size();
     } catch (Exception e) {
       throw new AppException(
           "COMPOSE_FAILED",
-          "Failed to compose parts: " + e.getMessage(),
-          HttpStatus.INTERNAL_SERVER_ERROR);
+          "Failed to compose parts",
+          ErrorType.INTERNAL_SERVER_ERROR);
     }
   }
 
@@ -95,8 +122,8 @@ public class MinioFileStorageService implements IFileStorageService {
     } catch (Exception e) {
       throw new AppException(
           "CHECKSUM_FAILED",
-          "Failed to compute checksum: " + e.getMessage(),
-          HttpStatus.INTERNAL_SERVER_ERROR);
+          "Failed to compute checksum",
+          ErrorType.INTERNAL_SERVER_ERROR);
     }
   }
 
