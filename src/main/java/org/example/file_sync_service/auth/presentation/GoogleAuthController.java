@@ -20,6 +20,7 @@ public class GoogleAuthController {
  private final GoogleDesktopSessions flows;
  private final GoogleIdentityAccess identity;
  private final TokenService tokens;
+ private final io.github.anhvohoanghuy.identityauth.identity_context.application.api.IdentityAccess activeIdentity;
  @Value("${auth.google.callback-uri:}") private String callback;
  private static final String COOKIE="FS_GOOGLE_BROWSER", CONFIRM_COOKIE="FS_GOOGLE_CONFIRM";
  public record Start(String challenge){}
@@ -47,7 +48,9 @@ public class GoogleAuthController {
  @PostMapping(value={"/exchange","/desktop/exchange"},consumes="application/json") public ResponseEntity<AuthResponse> exchange(@RequestBody Exchange req,HttpServletRequest http){
   var found=flows.exchange(req.id(),req.verifier(),null);
   if(found.isEmpty())return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).build();
-  return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(tokens.generateAccessToken(identity.loginOrRegister(found.get()).principal(),new AuthRequestMetadata(http.getRemoteAddr(),http.getHeader("User-Agent"))));
+  var account=identity.loginOrRegister(found.get()).principal();
+  var active=activeIdentity.findById(account.id()).orElseThrow(()->new AppException("ACCOUNT_LOCKED","Account locked",ErrorType.FORBIDDEN));
+  return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(tokens.generateAccessToken(active,new AuthRequestMetadata(http.getRemoteAddr(),http.getHeader("User-Agent"))));
  }
  @PostMapping(value="/link/exchange",consumes="application/json") public ResponseEntity<Void> link(@AuthenticationPrincipal CustomUserDetails principal,@RequestBody LinkExchange req){
   var id=owner(principal);var found=flows.exchange(req.id(),req.verifier(),id);

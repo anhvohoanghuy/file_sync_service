@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.*;
  "spring.datasource.username=sa","spring.datasource.password=","spring.datasource.driver-class-name=org.h2.Driver",
  "spring.jpa.hibernate.ddl-auto=create-drop","spring.jpa.database-platform=org.hibernate.dialect.H2Dialect","spring.jpa.show-sql=false",
  "minio.auto-create-bucket=false","minio.endpoint=http://127.0.0.1:1","minio.access-key=test-only","minio.secret-key=test-only-secret","minio.bucket=isolated-test",
- "app.redis.expiration-listener-enabled=false","jwt.secret=isolated-test-not-a-production-key-1234567890000000000","jwt.access-expiration=600000","jwt.refresh-expiration=3600000"})
+ "app.redis.expiration-listener-enabled=false","app.admin.username=testops","app.admin.password=isolated-admin-password-not-production","jwt.secret=isolated-test-not-a-production-key-1234567890000000000","jwt.access-expiration=600000","jwt.refresh-expiration=3600000"})
 class FileSyncServiceApplicationTests {
  @LocalServerPort int port;
  @Autowired ObjectMapper mapper;
@@ -100,6 +100,62 @@ class FileSyncServiceApplicationTests {
   String result=callback.headers().firstValue("Location").orElseThrow();assertThat(result).isEqualTo("/auth/google/result?status=ok");
   assertThat(req("GET",result,null,null,null).body()).contains("Google verified").doesNotContain("accessToken","refreshToken");
   assertThat(client.send(request,HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
+ }
+ @Test void adminDashboardHasIsolatedSessionCsrfUserPolicyAndAudit() throws Exception {
+  var regular=register("adminpolicyuser");String access=regular.get("accessToken").asString(), refresh=regular.get("refreshToken").asString();
+  String id=json(req("GET","/users/me",access,null,null)).get("id").asString();
+  assertThat(req("GET","/admin/api/summary",access,null,null).statusCode()).isIn(302,401,403);
+  assertThat(req("GET","/admin",null,null,null).statusCode()).isIn(302,401,403);
+  var admin=HttpClient.newBuilder().cookieHandler(new java.net.CookieManager(null,java.net.CookiePolicy.ACCEPT_ALL)).followRedirects(HttpClient.Redirect.NEVER).build();
+  var login=adminReq(admin,"GET","/admin/login",null,null,null);assertThat(login.statusCode()).isEqualTo(200);
+  String loginCsrf=extract(login.body(),"name='_csrf' value='([^']+)'");
+  String loginBody="username=testops&password=isolated-admin-password-not-production&_csrf="+java.net.URLEncoder.encode(loginCsrf,StandardCharsets.UTF_8);
+  assertThat(adminReq(admin,"POST","/admin/login",null,"username=testops&password=isolated-admin-password-not-production","application/x-www-form-urlencoded").statusCode()).isEqualTo(403);
+  var signed=adminReq(admin,"POST","/admin/login",null,loginBody,"application/x-www-form-urlencoded");
+  assertThat(signed.statusCode()).as(signed.body()).isEqualTo(302);
+  assertThat(signed.headers().firstValue("Location").orElseThrow()).endsWith("/admin");
+  var app=adminReq(admin,"GET","/admin",null,null,null);assertThat(app.statusCode()).isEqualTo(200);assertThat(app.body()).contains("/admin/assets/admin.js");
+  String csrf=extract(app.body(),"name='csrf-token' content='([^']+)'");
+  assertThat(adminReq(admin,"GET","/admin/assets/admin.js",null,null,null).statusCode()).isEqualTo(200);
+  assertThat(adminReq(admin,"GET","/users/me",null,null,null).statusCode()).isEqualTo(401);
+  var summary=adminReq(admin,"GET","/admin/api/summary",null,null,null);assertThat(summary.statusCode()).as(summary.body()).isEqualTo(200);assertThat(json(summary).get("users").asLong()).isGreaterThanOrEqualTo(1);
+  var users=adminReq(admin,"GET","/admin/api/users?q=adminpolicyuser&page=0&size=10",null,null,null);assertThat(users.statusCode()).as(users.body()).isEqualTo(200);
+  assertThat(json(users).get("total").asLong()).isEqualTo(1);
+  assertThat(users.body()).doesNotContain("passwordHash","refreshToken","accessToken");
+  String policy="{\"locked\":false,\"quotaBytes\":5}";
+  assertThat(adminReq(admin,"PUT","/admin/api/users/"+id+"/policy",null,policy,"application/json").statusCode()).isEqualTo(403);
+  assertThat(adminReq(admin,"PUT","/admin/api/users/"+id+"/policy",csrf,policy,"application/json").statusCode()).isEqualTo(204);
+  var over=req("POST","/files/uploads",access,"{\"path\":\"docs\",\"fileName\":\"big.txt\",\"size\":6}","dev-quota");assertThat(over.statusCode()).as(over.body()).isEqualTo(409);
+  var allowed=req("POST","/files/uploads",access,"{\"path\":\"docs\",\"fileName\":\"small.txt\",\"size\":3}","dev-quota");assertThat(allowed.statusCode()).as(allowed.body()).isEqualTo(200);
+  var reserved=req("POST","/files/uploads",access,"{\"path\":\"docs\",\"fileName\":\"other.txt\",\"size\":3}","dev-quota");assertThat(reserved.statusCode()).as(reserved.body()).isEqualTo(409);
+  assertThat(adminReq(admin,"PUT","/admin/api/users/"+id+"/policy",csrf,"{\"locked\":true,\"quotaBytes\":5}","application/json").statusCode()).isEqualTo(204);
+  assertThat(req("GET","/users/me",access,null,null).statusCode()).isEqualTo(401);
+  assertThat(req("POST","/auth/login",null,"{\"username\":\"adminpolicyuser\",\"password\":\"test-pass-123\"}",null).statusCode()).isEqualTo(401);
+  assertThat(req("POST","/auth/refresh",null,"{\"refreshToken\":\""+refresh+"\"}",null).statusCode()).isEqualTo(401);
+  assertThat(adminReq(admin,"PUT","/admin/api/users/"+id+"/policy",csrf,"{\"locked\":false,\"quotaBytes\":null}","application/json").statusCode()).isEqualTo(204);
+  assertThat(req("POST","/auth/login",null,"{\"username\":\"adminpolicyuser\",\"password\":\"test-pass-123\"}",null).statusCode()).isEqualTo(200);
+  assertThat(adminReq(admin,"POST","/admin/api/users/"+id+"/revoke",csrf,null,null).statusCode()).isEqualTo(204);
+  var concurrentUser=register("concurrentquota");String concurrentAccess=concurrentUser.get("accessToken").asString();
+  String concurrentId=json(req("GET","/users/me",concurrentAccess,null,null)).get("id").asString();
+  assertThat(adminReq(admin,"PUT","/admin/api/users/"+concurrentId+"/policy",csrf,"{\"locked\":false,\"quotaBytes\":5}","application/json").statusCode()).isEqualTo(204);
+  var executor=java.util.concurrent.Executors.newFixedThreadPool(2);
+  try {
+   var barrier=new java.util.concurrent.CyclicBarrier(2);
+   var a=executor.submit(()->{barrier.await();return req("POST","/files/uploads",concurrentAccess,"{\"path\":\"docs\",\"fileName\":\"a.txt\",\"size\":3}","dev-concurrent").statusCode();});
+   var b=executor.submit(()->{barrier.await();return req("POST","/files/uploads",concurrentAccess,"{\"path\":\"docs\",\"fileName\":\"b.txt\",\"size\":3}","dev-concurrent").statusCode();});
+   assertThat(java.util.List.of(a.get(20,java.util.concurrent.TimeUnit.SECONDS),b.get(20,java.util.concurrent.TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+  } finally {executor.shutdownNow();}
+
+  var audit=adminReq(admin,"GET","/admin/api/audit",null,null,null);assertThat(audit.statusCode()).isEqualTo(200);assertThat(audit.body()).contains("UPDATE_POLICY","REVOKE_REFRESH",id);
+  assertThat(adminReq(admin,"GET","/admin/api/uploads",null,null,null).statusCode()).isEqualTo(200);
+  assertThat(adminReq(admin,"POST","/admin/logout",csrf,null,null).statusCode()).isEqualTo(302);
+  assertThat(adminReq(admin,"GET","/admin/api/summary",null,null,null).statusCode()).isIn(302,401,403);
+ }
+ private String extract(String html,String expression){var m=java.util.regex.Pattern.compile(expression).matcher(html);assertThat(m.find()).as("CSRF available").isTrue();return m.group(1);}
+ private HttpResponse<String> adminReq(HttpClient admin,String method,String path,String csrf,String body,String type)throws Exception{
+  var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path));
+  if(csrf!=null)builder.header("X-CSRF-TOKEN",csrf);if(type!=null)builder.header("Content-Type",type);
+  return admin.send(builder.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString());
  }
  private JsonNode register(String name)throws Exception{var r=req("POST","/auth/register",null,"{\"username\":\""+name+"\",\"email\":\""+name+"@example.test\",\"password\":\"test-pass-123\"}",null);assertThat(r.statusCode()).as(r.body()).isEqualTo(201);return json(r);}
  private JsonNode json(HttpResponse<String> r){return mapper.readTree(r.body());}

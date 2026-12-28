@@ -21,10 +21,12 @@ public class FileService {
  private final ISyncedFileDomainRepository fileRepository;
  private final IFileStorageService fileStorageService;
  private final UploadTimeoutPort timeout;
+ private final org.example.file_sync_service.file_context.application.port.UploadAdmissionPolicy admission;
  @Transactional public UploadInitiationResponse initiateMultipartUpload(UUID userId,String deviceId,UploadRequest request){
   required(userId,"USER_ID_REQUIRED");
   if(deviceId==null||deviceId.isBlank()||deviceId.length()>128||deviceId.contains("/")||deviceId.contains("\\")||deviceId.chars().anyMatch(Character::isISOControl))throw bad("INVALID_DEVICE_ID","A valid device ID is required");
   if(request==null||request.size==null||request.size<0)throw bad("INVALID_FILE_SIZE","File size must be zero or positive");
+  admission.check(userId,request.size);
   RelativeFilePath location;try{location=RelativeFilePath.of(request.path,request.fileName);}catch(IllegalArgumentException ex){throw bad("INVALID_FILE_PATH",ex.getMessage());}
   String checksum=normalizedChecksum(request.checksum);RelativeFilePath chosen=location;int n=1;
   // Never overwrite a committed object when a new upload occupies the same path.

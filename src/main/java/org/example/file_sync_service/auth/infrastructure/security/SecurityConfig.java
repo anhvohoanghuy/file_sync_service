@@ -33,6 +33,7 @@ public class SecurityConfig {
   private String allowedOrigins;
 
   @Bean
+  @org.springframework.core.annotation.Order(2)
   public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
     http.cors(cors -> cors.configurationSource(corsConfigurationSource()))
         .csrf(csrf -> csrf.disable())
