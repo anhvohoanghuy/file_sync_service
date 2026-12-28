@@ -8003,8 +8003,8 @@ var e = Object.create, t = Object.defineProperty, n = Object.getOwnPropertyDescr
 	}
 	n(), t.exports = h();
 })), _ = /* @__PURE__ */ c(u(), 1), v = g(), y = /* @__PURE__ */ o(((e) => {
-	var t = Symbol.for("react.transitional.element"), n = Symbol.for("react.fragment");
-	function r(e, n, r) {
+	var t = Symbol.for("react.transitional.element");
+	function n(e, n, r) {
 		var i = null;
 		if (r !== void 0 && (i = "" + r), n.key !== void 0 && (i = "" + n.key), "key" in n) for (var a in r = {}, n) a !== "key" && (r[a] = n[a]);
 		else r = n;
@@ -8016,7 +8016,7 @@ var e = Object.create, t = Object.defineProperty, n = Object.getOwnPropertyDescr
 			props: r
 		};
 	}
-	e.Fragment = n, e.jsx = r, e.jsxs = r;
+	e.jsx = n, e.jsxs = n;
 })), b = (/* @__PURE__ */ o(((e, t) => {
 	t.exports = y();
 })))(), x = (e) => document.querySelector("meta[name=\"" + e + "\"]")?.content || "", ee = (e) => new Intl.NumberFormat("vi-VN").format(e), S = (e) => {
@@ -8061,10 +8061,146 @@ function ne({ children: e, tone: t = "green" }) {
 		children: e
 	});
 }
-function re() {
-	let [e, t] = (0, _.useState)("overview"), [n, r] = (0, _.useState)(), [i, a] = (0, _.useState)([]), [o, s] = (0, _.useState)(), [c, l] = (0, _.useState)([]), [u, d] = (0, _.useState)([]), [f, p] = (0, _.useState)(""), [m, h] = (0, _.useState)(""), [g, v] = (0, _.useState)(0), [y, re] = (0, _.useState)(!1), [w, ie] = (0, _.useState)(""), [ae, oe] = (0, _.useState)(null), [se, ce] = (0, _.useState)(!1), [le, ue] = (0, _.useState)(""), [T, E] = (0, _.useState)(!1);
-	async function de() {
-		re(!0), ie("");
+function re({ summary: e, health: t, loading: n }) {
+	let r = e ? [
+		[
+			"Tài khoản đăng ký",
+			e.users,
+			"Tất cả người dùng"
+		],
+		[
+			"Tài khoản bị khóa",
+			e.lockedUsers,
+			"Không thể truy cập API"
+		],
+		[
+			"Phiên refresh hoạt động",
+			e.activeSessions,
+			"Chưa hết hạn và chưa thu hồi"
+		]
+	] : [], i = e ? [
+		{
+			label: "File đã lưu",
+			value: e.files,
+			tone: "ready",
+			detail: "Sẵn sàng / hoàn tất"
+		},
+		{
+			label: "Đang xử lý",
+			value: e.pendingUploads,
+			tone: "pending",
+			detail: "Chờ, upload, xác minh"
+		},
+		{
+			label: "Lỗi / hủy",
+			value: e.failedUploads,
+			tone: "failed",
+			detail: "Lỗi hoặc phiên bị hủy"
+		}
+	] : [], a = i.reduce((e, t) => e + t.value, 0);
+	return /* @__PURE__ */ (0, b.jsxs)("section", {
+		className: "overview",
+		children: [e ? /* @__PURE__ */ (0, b.jsxs)("div", {
+			className: "overview-columns",
+			children: [/* @__PURE__ */ (0, b.jsxs)("section", {
+				className: "data-section",
+				children: [
+					/* @__PURE__ */ (0, b.jsx)("div", {
+						className: "section-kicker",
+						children: "STORAGE & IDENTITY"
+					}),
+					/* @__PURE__ */ (0, b.jsx)("h2", { children: "Dữ liệu và tài khoản" }),
+					/* @__PURE__ */ (0, b.jsxs)("div", {
+						className: "storage-hero",
+						children: [
+							/* @__PURE__ */ (0, b.jsx)("span", { children: "Tổng dung lượng logic" }),
+							/* @__PURE__ */ (0, b.jsx)("strong", { children: S(e.logicalBytes) }),
+							/* @__PURE__ */ (0, b.jsx)("p", { children: "Dung lượng metadata đã sẵn sàng, không tính file đã xóa mềm." })
+						]
+					}),
+					/* @__PURE__ */ (0, b.jsx)("dl", {
+						className: "metric-list",
+						children: r.map(([e, t, n]) => /* @__PURE__ */ (0, b.jsxs)("div", { children: [/* @__PURE__ */ (0, b.jsxs)("dt", { children: [/* @__PURE__ */ (0, b.jsx)("strong", { children: e }), /* @__PURE__ */ (0, b.jsx)("small", { children: n })] }), /* @__PURE__ */ (0, b.jsx)("dd", { children: ee(Number(t)) })] }, String(e)))
+					})
+				]
+			}), /* @__PURE__ */ (0, b.jsxs)("section", {
+				className: "data-section sync-section",
+				children: [
+					/* @__PURE__ */ (0, b.jsx)("div", {
+						className: "section-kicker",
+						children: "FILE LIFECYCLE"
+					}),
+					/* @__PURE__ */ (0, b.jsx)("h2", { children: "Tiến trình đồng bộ" }),
+					/* @__PURE__ */ (0, b.jsxs)("div", {
+						className: "sync-total",
+						children: [/* @__PURE__ */ (0, b.jsx)("span", { children: "Bản ghi theo trạng thái" }), /* @__PURE__ */ (0, b.jsx)("strong", { children: ee(a) })]
+					}),
+					/* @__PURE__ */ (0, b.jsx)("div", {
+						className: "distribution",
+						"aria-label": "Phân bố " + a + " bản ghi",
+						children: a ? i.map((e) => /* @__PURE__ */ (0, b.jsx)("span", {
+							className: e.tone,
+							style: { flexBasis: e.value / a * 100 + "%" },
+							title: e.label + ": " + ee(e.value)
+						}, e.tone)) : /* @__PURE__ */ (0, b.jsx)("span", { className: "no-data" })
+					}),
+					/* @__PURE__ */ (0, b.jsx)("div", {
+						className: "distribution-note",
+						children: "Không tính file đã xóa mềm"
+					}),
+					/* @__PURE__ */ (0, b.jsx)("ul", {
+						className: "legend",
+						children: i.map((e) => /* @__PURE__ */ (0, b.jsxs)("li", { children: [
+							/* @__PURE__ */ (0, b.jsx)("span", { className: "legend-dot " + e.tone }),
+							/* @__PURE__ */ (0, b.jsxs)("div", { children: [/* @__PURE__ */ (0, b.jsx)("strong", { children: e.label }), /* @__PURE__ */ (0, b.jsx)("small", { children: e.detail })] }),
+							/* @__PURE__ */ (0, b.jsx)("b", { children: ee(e.value) })
+						] }, e.tone))
+					})
+				]
+			})]
+		}) : /* @__PURE__ */ (0, b.jsx)("div", {
+			className: "empty-overview",
+			children: n ? "Đang tải số liệu…" : "Chưa có dữ liệu."
+		}), /* @__PURE__ */ (0, b.jsxs)("section", {
+			className: "service-section",
+			children: [/* @__PURE__ */ (0, b.jsxs)("div", {
+				className: "section-head",
+				children: [/* @__PURE__ */ (0, b.jsxs)("div", { children: [
+					/* @__PURE__ */ (0, b.jsx)("div", {
+						className: "section-kicker",
+						children: "INFRASTRUCTURE"
+					}),
+					/* @__PURE__ */ (0, b.jsx)("h2", { children: "Trạng thái dịch vụ" }),
+					/* @__PURE__ */ (0, b.jsx)("p", { children: "Kiểm tra trực tiếp mỗi lần làm mới, không phải giám sát liên tục." })
+				] }), /* @__PURE__ */ (0, b.jsx)("span", {
+					className: "health-summary",
+					children: t.length ? t.filter((e) => e.healthy).length + " / " + t.length + " dịch vụ hoạt động" : "Chưa kiểm tra"
+				})]
+			}), /* @__PURE__ */ (0, b.jsx)("div", {
+				className: "health",
+				children: t.length ? t.map((e) => /* @__PURE__ */ (0, b.jsxs)("div", {
+					className: "healthRow",
+					children: [
+						/* @__PURE__ */ (0, b.jsx)("span", { className: "dot " + (e.healthy ? "" : "bad") }),
+						/* @__PURE__ */ (0, b.jsx)("strong", { children: e.name }),
+						/* @__PURE__ */ (0, b.jsx)("span", {
+							className: "status-label " + (e.healthy ? "ok" : "down"),
+							children: e.healthy ? "Hoạt động" : "Không kết nối"
+						}),
+						/* @__PURE__ */ (0, b.jsxs)("small", { children: [e.ms, " ms"] })
+					]
+				}, e.name)) : /* @__PURE__ */ (0, b.jsx)("p", {
+					className: "empty",
+					children: "Chưa có kết quả kiểm tra."
+				})
+			})]
+		})]
+	});
+}
+function w() {
+	let [e, t] = (0, _.useState)("overview"), [n, r] = (0, _.useState)(), [i, a] = (0, _.useState)([]), [o, s] = (0, _.useState)(), [c, l] = (0, _.useState)([]), [u, d] = (0, _.useState)([]), [f, p] = (0, _.useState)(""), [m, h] = (0, _.useState)(""), [g, v] = (0, _.useState)(0), [y, w] = (0, _.useState)(!1), [ie, ae] = (0, _.useState)(""), [oe, se] = (0, _.useState)(null), [ce, le] = (0, _.useState)(!1), [ue, T] = (0, _.useState)(""), [E, de] = (0, _.useState)(!1);
+	async function fe() {
+		w(!0), ae("");
 		try {
 			if (e === "overview") {
 				r(await te("summary"));
@@ -8076,19 +8212,19 @@ function re() {
 			}
 			e === "users" && s(await te("users?q=" + encodeURIComponent(m) + "&page=" + g + "&size=20")), e === "uploads" && l(await te("uploads")), e === "audit" && d(await te("audit"));
 		} catch (e) {
-			ie(e instanceof Error ? e.message : "Không tải được dữ liệu.");
+			ae(e instanceof Error ? e.message : "Không tải được dữ liệu.");
 		} finally {
-			re(!1);
+			w(!1);
 		}
 	}
 	(0, _.useEffect)(() => {
-		de();
+		fe();
 	}, [
 		e,
 		m,
 		g
 	]);
-	let fe = [
+	let pe = [
 		[
 			"overview",
 			"▦",
@@ -8109,45 +8245,45 @@ function re() {
 			"☷",
 			"Nhật ký quản trị"
 		]
-	], pe = {
+	], me = {
 		overview: "Tổng quan hệ thống",
 		users: "Quản lý người dùng",
 		uploads: "Tiến trình đồng bộ",
 		audit: "Nhật ký thao tác"
 	};
-	function me(e) {
-		oe(e), ce(e.locked), ue(e.quotaBytes === null ? "" : String(e.quotaBytes / 1073741824)), ie("");
+	function D(e) {
+		se(e), le(e.locked), T(e.quotaBytes === null ? "" : String(e.quotaBytes / 1073741824)), ae("");
 	}
-	async function D() {
-		if (!ae) return;
-		let e = le.trim() === "" ? null : Math.round(Number(le) * 1073741824);
+	async function O() {
+		if (!oe) return;
+		let e = ue.trim() === "" ? null : Math.round(Number(ue) * 1073741824);
 		if (e !== null && (!Number.isSafeInteger(e) || e < 0)) {
-			ie("Quota không hợp lệ.");
+			ae("Quota không hợp lệ.");
 			return;
 		}
-		if (confirm("Lưu thay đổi chính sách cho " + ae.email + "?")) {
-			E(!0);
+		if (confirm("Lưu thay đổi chính sách cho " + oe.email + "?")) {
+			de(!0);
 			try {
-				await te("users/" + ae.id + "/policy", "PUT", {
-					locked: se,
+				await te("users/" + oe.id + "/policy", "PUT", {
+					locked: ce,
 					quotaBytes: e
-				}), oe(null), await de();
+				}), se(null), await fe();
 			} catch (e) {
-				ie(e.message);
+				ae(e.message);
 			} finally {
-				E(!1);
+				de(!1);
 			}
 		}
 	}
-	async function O(e) {
+	async function he(e) {
 		if (confirm("Thu hồi toàn bộ refresh session của " + e.email + "? Access token hiện tại hết hiệu lực khi hết hạn.")) {
-			E(!0);
+			de(!0);
 			try {
-				await te("users/" + e.id + "/revoke", "POST"), await de();
+				await te("users/" + e.id + "/revoke", "POST"), await fe();
 			} catch (e) {
-				ie(e.message);
+				ae(e.message);
 			} finally {
-				E(!1);
+				de(!1);
 			}
 		}
 	}
@@ -8166,7 +8302,7 @@ function re() {
 					className: "navlabel",
 					children: "WORKSPACE"
 				}),
-				/* @__PURE__ */ (0, b.jsx)("nav", { children: fe.map(([n, r, i]) => /* @__PURE__ */ (0, b.jsxs)("button", {
+				/* @__PURE__ */ (0, b.jsx)("nav", { children: pe.map(([n, r, i]) => /* @__PURE__ */ (0, b.jsxs)("button", {
 					className: e === n ? "active" : "",
 					onClick: () => t(n),
 					children: [/* @__PURE__ */ (0, b.jsx)("span", { children: r }), i]
@@ -8197,92 +8333,24 @@ function re() {
 						className: "eyebrow",
 						children: "FILE SYNC / ADMIN"
 					}),
-					/* @__PURE__ */ (0, b.jsx)("h1", { children: pe[e] }),
+					/* @__PURE__ */ (0, b.jsx)("h1", { children: me[e] }),
 					/* @__PURE__ */ (0, b.jsx)("p", { children: "Dữ liệu trực tiếp từ backend · Không truy cập nội dung file" })
 				] }), /* @__PURE__ */ (0, b.jsx)("button", {
 					className: "secondary",
-					onClick: () => void de(),
+					onClick: () => void fe(),
 					disabled: y,
 					children: y ? "Đang tải…" : "↻ Làm mới"
 				})] }),
-				w && /* @__PURE__ */ (0, b.jsx)("div", {
+				ie && /* @__PURE__ */ (0, b.jsx)("div", {
 					className: "error",
 					role: "alert",
-					children: w
+					children: ie
 				}),
-				e === "overview" && /* @__PURE__ */ (0, b.jsxs)(b.Fragment, { children: [/* @__PURE__ */ (0, b.jsx)("section", {
-					className: "grid",
-					children: n ? [
-						[
-							"Người dùng",
-							ee(n.users),
-							"Tài khoản đã đăng ký"
-						],
-						[
-							"Bị khóa",
-							ee(n.lockedUsers),
-							"Không thể đăng nhập/sử dụng API"
-						],
-						[
-							"File đã lưu",
-							ee(n.files),
-							"Metadata trạng thái sẵn sàng"
-						],
-						[
-							"Dung lượng logic",
-							S(n.logicalBytes),
-							"Không tính file đã xóa mềm"
-						],
-						[
-							"Upload đang xử lý",
-							ee(n.pendingUploads),
-							"Chờ, tải lên, xác minh"
-						],
-						[
-							"Upload lỗi / hủy",
-							ee(n.failedUploads),
-							"Metadata lỗi hoặc bị hủy"
-						],
-						[
-							"Phiên refresh",
-							ee(n.activeSessions),
-							"Phiên chưa hết hạn và chưa thu hồi"
-						]
-					].map(([e, t, n]) => /* @__PURE__ */ (0, b.jsxs)("article", {
-						className: "stat",
-						children: [
-							/* @__PURE__ */ (0, b.jsx)("div", { children: e }),
-							/* @__PURE__ */ (0, b.jsx)("strong", { children: t }),
-							/* @__PURE__ */ (0, b.jsx)("small", { children: n })
-						]
-					}, e)) : /* @__PURE__ */ (0, b.jsx)("div", {
-						className: "skeleton",
-						children: y ? "Đang tải số liệu…" : "Chưa có dữ liệu."
-					})
-				}), /* @__PURE__ */ (0, b.jsxs)("section", {
-					className: "panel",
-					children: [/* @__PURE__ */ (0, b.jsx)("div", {
-						className: "panelTitle",
-						children: /* @__PURE__ */ (0, b.jsxs)("div", { children: [/* @__PURE__ */ (0, b.jsx)("h2", { children: "Trạng thái dịch vụ" }), /* @__PURE__ */ (0, b.jsx)("p", { children: "Kết quả probe lúc làm mới, không phải giám sát liên tục." })] })
-					}), /* @__PURE__ */ (0, b.jsx)("div", {
-						className: "health",
-						children: i.length ? i.map((e) => /* @__PURE__ */ (0, b.jsxs)("div", {
-							className: "healthRow",
-							children: [
-								/* @__PURE__ */ (0, b.jsx)("span", { className: "dot " + (e.healthy ? "" : "bad") }),
-								/* @__PURE__ */ (0, b.jsx)("strong", { children: e.name }),
-								/* @__PURE__ */ (0, b.jsx)(ne, {
-									tone: e.healthy ? "green" : "red",
-									children: e.healthy ? "Hoạt động" : "Không kết nối"
-								}),
-								/* @__PURE__ */ (0, b.jsxs)("small", { children: [e.ms, " ms"] })
-							]
-						}, e.name)) : /* @__PURE__ */ (0, b.jsx)("p", {
-							className: "empty",
-							children: "Chưa có kết quả kiểm tra."
-						})
-					})]
-				})] }),
+				e === "overview" && /* @__PURE__ */ (0, b.jsx)(re, {
+					summary: n,
+					health: i,
+					loading: y
+				}),
 				e === "users" && /* @__PURE__ */ (0, b.jsxs)("section", {
 					className: "panel",
 					children: [
@@ -8341,14 +8409,14 @@ function re() {
 								/* @__PURE__ */ (0, b.jsxs)("td", { children: [
 									/* @__PURE__ */ (0, b.jsx)("button", {
 										className: "secondary small",
-										onClick: () => me(e),
+										onClick: () => D(e),
 										children: "Chính sách"
 									}),
 									" ",
 									/* @__PURE__ */ (0, b.jsx)("button", {
 										className: "secondary small",
-										disabled: T,
-										onClick: () => void O(e),
+										disabled: E,
+										onClick: () => void he(e),
 										children: "Thu hồi phiên"
 									})
 								] })
@@ -8442,7 +8510,7 @@ function re() {
 					})]
 				})
 			] }),
-			ae && /* @__PURE__ */ (0, b.jsx)("div", {
+			oe && /* @__PURE__ */ (0, b.jsx)("div", {
 				className: "overlay",
 				role: "dialog",
 				"aria-modal": "true",
@@ -8450,42 +8518,42 @@ function re() {
 					className: "modal",
 					children: [
 						/* @__PURE__ */ (0, b.jsx)("h2", { children: "Chính sách người dùng" }),
-						/* @__PURE__ */ (0, b.jsx)("p", { children: ae.email }),
+						/* @__PURE__ */ (0, b.jsx)("p", { children: oe.email }),
 						/* @__PURE__ */ (0, b.jsxs)("label", {
 							className: "check",
 							children: [/* @__PURE__ */ (0, b.jsx)("input", {
 								type: "checkbox",
-								checked: se,
-								onChange: (e) => ce(e.target.checked)
+								checked: ce,
+								onChange: (e) => le(e.target.checked)
 							}), " Khóa tài khoản (chặn API và thu hồi phiên refresh)"]
 						}),
 						/* @__PURE__ */ (0, b.jsxs)("label", { children: ["Giới hạn lưu trữ (GiB)", /* @__PURE__ */ (0, b.jsx)("input", {
 							type: "number",
 							min: "0",
 							step: "0.1",
-							value: le,
+							value: ue,
 							placeholder: "Không giới hạn",
-							onChange: (e) => ue(e.target.value)
+							onChange: (e) => T(e.target.value)
 						})] }),
 						/* @__PURE__ */ (0, b.jsx)("p", {
 							className: "hint",
 							children: "Đặt quota thấp hơn dung lượng hiện có không xóa file. Chỉ chặn upload mới vượt giới hạn."
 						}),
-						w && /* @__PURE__ */ (0, b.jsx)("p", {
+						ie && /* @__PURE__ */ (0, b.jsx)("p", {
 							className: "error",
-							children: w
+							children: ie
 						}),
 						/* @__PURE__ */ (0, b.jsxs)("div", {
 							className: "modalbuttons",
 							children: [/* @__PURE__ */ (0, b.jsx)("button", {
 								className: "secondary",
-								onClick: () => oe(null),
-								disabled: T,
+								onClick: () => se(null),
+								disabled: E,
 								children: "Hủy"
 							}), /* @__PURE__ */ (0, b.jsx)("button", {
 								className: "primary",
-								onClick: () => void D(),
-								disabled: T,
+								onClick: () => void O(),
+								disabled: E,
 								children: "Lưu"
 							})]
 						})
@@ -8495,5 +8563,5 @@ function re() {
 		]
 	});
 }
-(0, v.createRoot)(document.getElementById("root")).render(/* @__PURE__ */ (0, b.jsx)(re, {}));
+(0, v.createRoot)(document.getElementById("root")).render(/* @__PURE__ */ (0, b.jsx)(w, {}));
 //#endregion
