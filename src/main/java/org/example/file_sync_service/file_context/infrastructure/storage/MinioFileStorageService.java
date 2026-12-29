@@ -110,6 +110,7 @@ public class MinioFileStorageService implements IFileStorageService {
   @Override
   public long composeParts(String objectKey, List<Integer> partNumbers) {
     String bucket = minioProperties.getBucket();
+    // MinIO 9.x enriches source entries in place during calculatePartCount; it needs a mutable list.
     List<SourceObject> sources =
         partNumbers.stream()
             .map(
@@ -118,7 +119,7 @@ public class MinioFileStorageService implements IFileStorageService {
                         .bucket(bucket)
                         .object(partObjectKey(objectKey, n))
                         .build())
-            .toList();
+            .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
     try {
       if(partNumbers.size()==1){
         minioClient.copyObject(CopyObjectArgs.builder().bucket(bucket).object(objectKey).source(SourceObject.builder().bucket(bucket).object(partObjectKey(objectKey,partNumbers.get(0))).build()).build());
