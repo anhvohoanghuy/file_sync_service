@@ -9,7 +9,8 @@ import { API_KEY, TOKEN_KEY, type AuthSession, type TokenPair, createSession, in
 
 import { plan, uploadMultipart, segments, type PartState } from "./multipart";
 
-const DEVICE_KEY = "relay.deviceId";
+import { getDeviceId } from "./deviceIdentity";
+function deviceIdForRequest() { return getDeviceId(localStorage, () => crypto.randomUUID()); }
 
 type AuthTokens = AuthSession;
 
@@ -106,7 +107,7 @@ export function FileSyncClient() {
       if (saved && !tokensRef.current) { tokensRef.current = saved; setTokens(saved); }
       const savedApi = saved?.backend || localStorage.getItem(API_KEY);
       if (savedApi) setApiBase(savedApi);
-      if (!localStorage.getItem(DEVICE_KEY)) localStorage.setItem(DEVICE_KEY, crypto.randomUUID());
+      deviceIdForRequest();
     }).catch(() => { if (mounted) setAuthError("Không thể khôi phục phiên đăng nhập. Vui lòng đăng nhập lại."); });
     return () => { mounted = false; window.removeEventListener("storage", storageChanged); };
   }, []);
@@ -126,6 +127,10 @@ export function FileSyncClient() {
     if (response.ok) {
       if (response.status === 204) return undefined as T;
       return response.json() as Promise<T>;
+    }
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get("Retry-After"));
+      throw new Error(seconds > 0 && Number.isFinite(seconds) ? `Quá nhiều yêu cầu. Thử lại sau ${Math.ceil(seconds)} giây.` : "Quá nhiều yêu cầu. Vui lòng thử lại sau.");
     }
     let error: ApiError = {};
     try {
@@ -149,7 +154,7 @@ export function FileSyncClient() {
     try{
       const refreshed = await rotateSession(localStorage, navigator.locks, current, async latest => {
         const response = await fetch(latest.backend + "/auth/refresh", {
-          method: "POST", headers: { "Content-Type": "application/json" },
+          method: "POST", headers: { "Content-Type": "application/json", "X-Device-Id": deviceIdForRequest() },
           body: JSON.stringify({ refreshToken: latest.refreshToken }), redirect: "error",
         });
         if(response.status===401||response.status===403)terminal=true;
@@ -171,6 +176,7 @@ export function FileSyncClient() {
       }
     };
     const headers = new Headers(init.headers);
+    if (!headers.has("X-Device-Id")) headers.set("X-Device-Id", deviceIdForRequest());
     headers.set("Authorization", (current.tokenType || "Bearer") + " " + current.accessToken);
     let response = await fetch(current.backend + path, { ...init, headers, redirect: "error" });
     ensureCurrent();
@@ -207,7 +213,7 @@ export function FileSyncClient() {
     try {
       const response = await fetch(`${base}/auth/${authMode}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Device-Id": deviceIdForRequest() },
         body: JSON.stringify(
           authMode === "register" ? { username, email, password } : { username, password },
         ),
@@ -227,7 +233,7 @@ export function FileSyncClient() {
     if(tokensRef.current||base!==cleanApiBase(apiBase))throw new Error("Phiên đăng nhập đã thay đổi.");
     setAuthBusy(true);setAuthError("");
     try {
-      const response=await googleOAuth(base,"login",(path,body,signal)=>fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal,redirect:"error",cache:"no-store"}),open,signal);
+      const response=await googleOAuth(base,"login",(path,body,signal)=>fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json","X-Device-Id":deviceIdForRequest()},body:JSON.stringify(body),signal,redirect:"error",cache:"no-store"}),open,signal);
       const auth=createSession(await parseResponse<TokenPair>(response), base);
       if(signal.aborted||tokensRef.current||base!==cleanApiBase(apiBase))throw new Error("Phiên đăng nhập đã thay đổi.");
       await withSessionLock(navigator.locks,()=>{if(readStoredSession(localStorage))throw new Error("Phiên đăng nhập đã thay đổi.");saveSession(localStorage,auth);});
@@ -258,7 +264,7 @@ export function FileSyncClient() {
     try {
       await removeSession(localStorage, navigator.locks, current, async latest => {
         await fetch(latest.backend + "/auth/logout", {
-          method: "POST", headers: { "Content-Type": "application/json" },
+          method: "POST", headers: { "Content-Type": "application/json", "X-Device-Id": deviceIdForRequest() },
           body: JSON.stringify({ refreshToken: latest.refreshToken }), redirect: "error",
         });
       });
@@ -337,7 +343,7 @@ export function FileSyncClient() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "X-Device-Id": localStorage.getItem(DEVICE_KEY) || "web-client",
+            "X-Device-Id": deviceIdForRequest(),
           },
           body: JSON.stringify({
             path: item.folder,
@@ -369,7 +375,7 @@ export function FileSyncClient() {
       patchItem(item.id, { status: "finishing" });
       const completedResponse = await uploadFetch(`/files/uploads/${uploadId}/complete`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Device-Id": deviceIdForRequest() },
         body: JSON.stringify({ partNumbers, expectedChecksum: null }),
       });
       const completed = await parseResponse<{ checksum: string; status?: string }>(completedResponse);

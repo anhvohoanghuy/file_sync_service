@@ -1,0 +1,7 @@
+source_commit=0fbc25e825f114f4186a0b9cede40d53fc2e248a
+version=1.1.0
+f47d25c84dfd23a8a081e14ba5a685d7219953644e14fd89fe12c82f237965d5  io/github/anhvohoanghuy/identity-auth/1.1.0/identity-auth-1.1.0.pom
+4ecc2b1f308ccab134bfa703716ddca56af792f65493d8671fc6946ffae67135  io/github/anhvohoanghuy/identity-auth-core/1.1.0/identity-auth-core-1.1.0.pom
+89e4e36e920b651cc90fba9f1dca93101ebec3eefd7c4c4a1a303f850138b60a  io/github/anhvohoanghuy/identity-auth-core/1.1.0/identity-auth-core-1.1.0.jar
+cf245a53be60e59fbcdeb6d3a2b017c6c1b03832fc4f7238e03e8df525e86e9a  io/github/anhvohoanghuy/identity-auth-spring/1.1.0/identity-auth-spring-1.1.0.pom
+0abcd4b5c1306b6fd649176aefe0128828e7441c3d30d91947dcb30519b40662  io/github/anhvohoanghuy/identity-auth-spring/1.1.0/identity-auth-spring-1.1.0.jar

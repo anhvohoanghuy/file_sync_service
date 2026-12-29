@@ -84,7 +84,7 @@ public class SecurityConfig {
         Arrays.stream(allowedOrigins.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList());
     configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
     configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Device-Id"));
-    configuration.setExposedHeaders(Arrays.asList("ETag"));
+    configuration.setExposedHeaders(Arrays.asList("ETag", "Retry-After"));
     configuration.setAllowCredentials(false);
     configuration.setMaxAge(3600L);
 

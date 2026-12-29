@@ -1,7 +1,7 @@
 /** Provider authorization code stays on BE; the app proves possession of a distinct verifier. */
 export type Request = (path:string,body:Record<string,string>,signal:AbortSignal)=>Promise<Response>;
 function b64url(bytes:Uint8Array){return btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
-export async function googleOAuth(base:string, mode:"login"|"link", request:Request, open:(url:string)=>void, signal:AbortSignal, password?:string, delay=1500):Promise<Response>{
+export async function googleOAuth(base:string, mode:"login"|"link", request:Request, open:(url:string)=>void, signal:AbortSignal, password?:string, delay=3000):Promise<Response>{
  const verifier=b64url(crypto.getRandomValues(new Uint8Array(32)));
  const challenge=b64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
  const prefix=mode==="link"?"/auth/google/link":"/auth/google";
