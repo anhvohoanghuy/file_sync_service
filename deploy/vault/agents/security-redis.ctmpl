@@ -1,0 +1,6 @@
+{{ with secret "relay/data/security-redis" }}
+AUTH_REDIS_PASSWORD={{ .Data.data.AUTH_REDIS_PASSWORD | base64Encode }}
+IDENTITY_REDIS_PASSWORD={{ .Data.data.IDENTITY_REDIS_PASSWORD | base64Encode }}
+FILES_REDIS_PASSWORD={{ .Data.data.FILES_REDIS_PASSWORD | base64Encode }}
+HEALTH_REDIS_PASSWORD={{ .Data.data.HEALTH_REDIS_PASSWORD | base64Encode }}
+{{ end }}

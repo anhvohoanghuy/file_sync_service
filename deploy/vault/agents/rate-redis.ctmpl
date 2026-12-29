@@ -1,0 +1,3 @@
+{{ with secret "relay/data/rate-redis" }}
+REDIS_PASSWORD={{ .Data.data.REDIS_PASSWORD | base64Encode }}
+{{ end }}

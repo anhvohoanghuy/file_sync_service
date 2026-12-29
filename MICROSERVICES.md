@@ -28,3 +28,6 @@ Gateway localhost:18080, web localhost:13000, admin localhost:18080/admin. Exist
 5. Validate synthetic account, migrated test account UUID, roles, BCrypt login, upload/download, logout device/all, refresh after version change, account retention. Verify DB schema separation, no direct ports, gateway forwarded client IP from trusted ingress. Only after explicit cutover approval change Cloudflare route. Do not expose admin publicly; use VPN/Cloudflare Access. Backup, migration and Google real sign-in must be verified on the actual server; local tests alone are not production rollout.
 
 For multi-app reuse, deploy services with distinct issuer/audience and separate tenants or deployment namespaces; do not share JWT keys or account state across applications without a deliberate multi-tenant design.
+
+## Vault Agent sidecar (framework-independent)
+See [deployment guide](deploy/vault/README.md) for the independent Vault-sidecar stack and verification. No app source dependency required.

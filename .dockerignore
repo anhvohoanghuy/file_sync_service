@@ -4,3 +4,9 @@
 .env*
 vendor
 !target/file_sync_service-0.0.1-SNAPSHOT.jar
+
+# Never send Vault lab credentials/certificates into build context
+deploy/vault/.runtime
+**/.runtime
+**/*.dpapi
+**/__pycache__

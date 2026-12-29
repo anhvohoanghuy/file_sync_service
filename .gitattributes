@@ -5,3 +5,6 @@
 vendor/maven/** -text
 vendor/maven/**/*.sha* text eol=lf
 vendor/maven/PROVENANCE.txt text eol=lf
+
+# Linux container scripts and agent templates must stay LF
+deploy/vault/** text eol=lf

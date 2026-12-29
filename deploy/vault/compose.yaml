@@ -1,0 +1,1175 @@
+{
+  "name": "relay-filesync-vault",
+  "services": {
+    "vault": {
+      "image": "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f",
+      "entrypoint": [
+        "vault"
+      ],
+      "command": [
+        "server",
+        "-config=/vault/config/server.hcl"
+      ],
+      "networks": [
+        "vault-control"
+      ],
+      "environment": {
+        "VAULT_ADDR": "https://localhost:8200",
+        "VAULT_CACERT": "/vault/tls/vault.crt"
+      },
+      "volumes": [
+        "vault-raft:/vault/file",
+        "vault-audit:/vault/logs",
+        "./server.hcl:/vault/config/server.hcl:ro",
+        "./.runtime/tls:/vault/tls:ro"
+      ],
+      "ports": [
+        "127.0.0.1:${VAULT_PORT:-18200}:8200"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "vault",
+          "status"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "restart": "unless-stopped",
+      "mem_limit": "512m"
+    },
+    "auth-db-agent": {
+      "image": "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f",
+      "user": "10001:10001",
+      "entrypoint": [
+        "vault"
+      ],
+      "command": [
+        "agent",
+        "-config=/agent/agent.hcl"
+      ],
+      "networks": [
+        "vault-control"
+      ],
+      "volumes": [
+        "./agents/auth-db.hcl:/agent/agent.hcl:ro",
+        "./agents/auth-db.ctmpl:/agent/env.ctmpl:ro",
+        "./.runtime/bootstrap/auth-db:/agent/credentials:ro",
+        "./.runtime/tls/vault.crt:/agent/ca.crt:ro",
+        "secret-auth-db:/run/relay-secrets"
+      ],
+      "depends_on": {
+        "vault": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -s /run/relay-secrets/app.b64"
+        ],
+        "interval": "3s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "restart": "unless-stopped",
+      "mem_limit": "128m",
+      "read_only": true,
+      "tmpfs": [
+        "/tmp:size=8m,mode=1777"
+      ]
+    },
+    "identity-db-agent": {
+      "image": "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f",
+      "user": "10001:10001",
+      "entrypoint": [
+        "vault"
+      ],
+      "command": [
+        "agent",
+        "-config=/agent/agent.hcl"
+      ],
+      "networks": [
+        "vault-control"
+      ],
+      "volumes": [
+        "./agents/identity-db.hcl:/agent/agent.hcl:ro",
+        "./agents/identity-db.ctmpl:/agent/env.ctmpl:ro",
+        "./.runtime/bootstrap/identity-db:/agent/credentials:ro",
+        "./.runtime/tls/vault.crt:/agent/ca.crt:ro",
+        "secret-identity-db:/run/relay-secrets"
+      ],
+      "depends_on": {
+        "vault": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -s /run/relay-secrets/app.b64"
+        ],
+        "interval": "3s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "restart": "unless-stopped",
+      "mem_limit": "128m",
+      "read_only": true,
+      "tmpfs": [
+        "/tmp:size=8m,mode=1777"
+      ]
+    },
+    "files-db-agent": {
+      "image": "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f",
+      "user": "10001:10001",
+      "entrypoint": [
+        "vault"
+      ],
+      "command": [
+        "agent",
+        "-config=/agent/agent.hcl"
+      ],
+      "networks": [
+        "vault-control"
+      ],
+      "volumes": [
+        "./agents/files-db.hcl:/agent/agent.hcl:ro",
+        "./agents/files-db.ctmpl:/agent/env.ctmpl:ro",
+        "./.runtime/bootstrap/files-db:/agent/credentials:ro",
+        "./.runtime/tls/vault.crt:/agent/ca.crt:ro",
+        "secret-files-db:/run/relay-secrets"
+      ],
+      "depends_on": {
+        "vault": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -s /run/relay-secrets/app.b64"
+        ],
+        "interval": "3s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "restart": "unless-stopped",
+      "mem_limit": "128m",
+      "read_only": true,
+      "tmpfs": [
+        "/tmp:size=8m,mode=1777"
+      ]
+    },
+    "security-redis-agent": {
+      "image": "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f",
+      "user": "10001:10001",
+      "entrypoint": [
+        "vault"
+      ],
+      "command": [
+        "agent",
+        "-config=/agent/agent.hcl"
+      ],
+      "networks": [
+        "vault-control"
+      ],
+      "volumes": [
+        "./agents/security-redis.hcl:/agent/agent.hcl:ro",
+        "./agents/security-redis.ctmpl:/agent/env.ctmpl:ro",
+        "./.runtime/bootstrap/security-redis:/agent/credentials:ro",
+        "./.runtime/tls/vault.crt:/agent/ca.crt:ro",
+        "secret-security-redis:/run/relay-secrets"
+      ],
+      "depends_on": {
+        "vault": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -s /run/relay-secrets/app.b64"
+        ],
+        "interval": "3s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "restart": "unless-stopped",
+      "mem_limit": "128m",
+      "read_only": true,
+      "tmpfs": [
+        "/tmp:size=8m,mode=1777"
+      ]
+    },
+    "rate-redis-agent": {
+      "image": "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f",
+      "user": "10001:10001",
+      "entrypoint": [
+        "vault"
+      ],
+      "command": [
+        "agent",
+        "-config=/agent/agent.hcl"
+      ],
+      "networks": [
+        "vault-control"
+      ],
+      "volumes": [
+        "./agents/rate-redis.hcl:/agent/agent.hcl:ro",
+        "./agents/rate-redis.ctmpl:/agent/env.ctmpl:ro",
+        "./.runtime/bootstrap/rate-redis:/agent/credentials:ro",
+        "./.runtime/tls/vault.crt:/agent/ca.crt:ro",
+        "secret-rate-redis:/run/relay-secrets"
+      ],
+      "depends_on": {
+        "vault": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -s /run/relay-secrets/app.b64"
+        ],
+        "interval": "3s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "restart": "unless-stopped",
+      "mem_limit": "128m",
+      "read_only": true,
+      "tmpfs": [
+        "/tmp:size=8m,mode=1777"
+      ]
+    },
+    "minio-agent": {
+      "image": "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f",
+      "user": "10001:10001",
+      "entrypoint": [
+        "vault"
+      ],
+      "command": [
+        "agent",
+        "-config=/agent/agent.hcl"
+      ],
+      "networks": [
+        "vault-control"
+      ],
+      "volumes": [
+        "./agents/minio.hcl:/agent/agent.hcl:ro",
+        "./agents/minio.ctmpl:/agent/env.ctmpl:ro",
+        "./.runtime/bootstrap/minio:/agent/credentials:ro",
+        "./.runtime/tls/vault.crt:/agent/ca.crt:ro",
+        "secret-minio:/run/relay-secrets"
+      ],
+      "depends_on": {
+        "vault": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -s /run/relay-secrets/app.b64"
+        ],
+        "interval": "3s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "restart": "unless-stopped",
+      "mem_limit": "128m",
+      "read_only": true,
+      "tmpfs": [
+        "/tmp:size=8m,mode=1777"
+      ]
+    },
+    "auth-service-agent": {
+      "image": "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f",
+      "user": "10001:10001",
+      "entrypoint": [
+        "vault"
+      ],
+      "command": [
+        "agent",
+        "-config=/agent/agent.hcl"
+      ],
+      "networks": [
+        "vault-control"
+      ],
+      "volumes": [
+        "./agents/auth-service.hcl:/agent/agent.hcl:ro",
+        "./agents/auth-service.ctmpl:/agent/env.ctmpl:ro",
+        "./.runtime/bootstrap/auth-service:/agent/credentials:ro",
+        "./.runtime/tls/vault.crt:/agent/ca.crt:ro",
+        "secret-auth-service:/run/relay-secrets"
+      ],
+      "depends_on": {
+        "vault": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -s /run/relay-secrets/app.b64"
+        ],
+        "interval": "3s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "restart": "unless-stopped",
+      "mem_limit": "128m",
+      "read_only": true,
+      "tmpfs": [
+        "/tmp:size=8m,mode=1777"
+      ]
+    },
+    "identity-service-agent": {
+      "image": "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f",
+      "user": "10001:10001",
+      "entrypoint": [
+        "vault"
+      ],
+      "command": [
+        "agent",
+        "-config=/agent/agent.hcl"
+      ],
+      "networks": [
+        "vault-control"
+      ],
+      "volumes": [
+        "./agents/identity-service.hcl:/agent/agent.hcl:ro",
+        "./agents/identity-service.ctmpl:/agent/env.ctmpl:ro",
+        "./.runtime/bootstrap/identity-service:/agent/credentials:ro",
+        "./.runtime/tls/vault.crt:/agent/ca.crt:ro",
+        "secret-identity-service:/run/relay-secrets"
+      ],
+      "depends_on": {
+        "vault": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -s /run/relay-secrets/app.b64"
+        ],
+        "interval": "3s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "restart": "unless-stopped",
+      "mem_limit": "128m",
+      "read_only": true,
+      "tmpfs": [
+        "/tmp:size=8m,mode=1777"
+      ]
+    },
+    "filesync-agent": {
+      "image": "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f",
+      "user": "10001:10001",
+      "entrypoint": [
+        "vault"
+      ],
+      "command": [
+        "agent",
+        "-config=/agent/agent.hcl"
+      ],
+      "networks": [
+        "vault-control"
+      ],
+      "volumes": [
+        "./agents/filesync.hcl:/agent/agent.hcl:ro",
+        "./agents/filesync.ctmpl:/agent/env.ctmpl:ro",
+        "./.runtime/bootstrap/filesync:/agent/credentials:ro",
+        "./.runtime/tls/vault.crt:/agent/ca.crt:ro",
+        "secret-filesync:/run/relay-secrets"
+      ],
+      "depends_on": {
+        "vault": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -s /run/relay-secrets/app.b64"
+        ],
+        "interval": "3s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "restart": "unless-stopped",
+      "mem_limit": "128m",
+      "read_only": true,
+      "tmpfs": [
+        "/tmp:size=8m,mode=1777"
+      ]
+    },
+    "gateway-agent": {
+      "image": "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f",
+      "user": "10001:10001",
+      "entrypoint": [
+        "vault"
+      ],
+      "command": [
+        "agent",
+        "-config=/agent/agent.hcl"
+      ],
+      "networks": [
+        "vault-control"
+      ],
+      "volumes": [
+        "./agents/gateway.hcl:/agent/agent.hcl:ro",
+        "./agents/gateway.ctmpl:/agent/env.ctmpl:ro",
+        "./.runtime/bootstrap/gateway:/agent/credentials:ro",
+        "./.runtime/tls/vault.crt:/agent/ca.crt:ro",
+        "secret-gateway:/run/relay-secrets"
+      ],
+      "depends_on": {
+        "vault": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "test -s /run/relay-secrets/app.b64"
+        ],
+        "interval": "3s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "restart": "unless-stopped",
+      "mem_limit": "128m",
+      "read_only": true,
+      "tmpfs": [
+        "/tmp:size=8m,mode=1777"
+      ]
+    },
+    "auth-db": {
+      "image": "mysql:8.4",
+      "networks": [
+        "auth-data"
+      ],
+      "environment": {
+        "MYSQL_DATABASE": "auth_db",
+        "MYSQL_USER": "auth_app",
+        "RELAY_SECRET_KEYS": "MYSQL_ROOT_PASSWORD MYSQL_PASSWORD",
+        "RELAY_SECRET_SERVICE": "auth-db"
+      },
+      "command": [
+        "/usr/local/bin/docker-entrypoint.sh",
+        "mysqld",
+        "--innodb-buffer-pool-size=128M"
+      ],
+      "volumes": [
+        "auth-db:/var/lib/mysql",
+        "./bin/with-secrets.sh:/relay/with-secrets.sh:ro",
+        "secret-auth-db:/run/relay-secrets:ro"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "mysqladmin",
+          "ping",
+          "-h",
+          "localhost"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "mem_limit": "900m",
+      "entrypoint": [
+        "/bin/sh",
+        "/relay/with-secrets.sh"
+      ],
+      "depends_on": {
+        "auth-db-agent": {
+          "condition": "service_healthy"
+        }
+      },
+      "restart": "unless-stopped"
+    },
+    "identity-db": {
+      "image": "mysql:8.4",
+      "networks": [
+        "identity-data"
+      ],
+      "environment": {
+        "MYSQL_DATABASE": "identity_db",
+        "MYSQL_USER": "identity_app",
+        "RELAY_SECRET_KEYS": "MYSQL_ROOT_PASSWORD MYSQL_PASSWORD",
+        "RELAY_SECRET_SERVICE": "identity-db"
+      },
+      "command": [
+        "/usr/local/bin/docker-entrypoint.sh",
+        "mysqld",
+        "--innodb-buffer-pool-size=128M"
+      ],
+      "volumes": [
+        "identity-db:/var/lib/mysql",
+        "./bin/with-secrets.sh:/relay/with-secrets.sh:ro",
+        "secret-identity-db:/run/relay-secrets:ro"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "mysqladmin",
+          "ping",
+          "-h",
+          "localhost"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "mem_limit": "900m",
+      "entrypoint": [
+        "/bin/sh",
+        "/relay/with-secrets.sh"
+      ],
+      "depends_on": {
+        "identity-db-agent": {
+          "condition": "service_healthy"
+        }
+      },
+      "restart": "unless-stopped"
+    },
+    "files-db": {
+      "image": "mysql:8.4",
+      "networks": [
+        "file-data"
+      ],
+      "environment": {
+        "MYSQL_DATABASE": "files_db",
+        "MYSQL_USER": "files_app",
+        "RELAY_SECRET_KEYS": "MYSQL_ROOT_PASSWORD MYSQL_PASSWORD",
+        "RELAY_SECRET_SERVICE": "files-db"
+      },
+      "command": [
+        "/usr/local/bin/docker-entrypoint.sh",
+        "mysqld",
+        "--innodb-buffer-pool-size=128M"
+      ],
+      "volumes": [
+        "files-db:/var/lib/mysql",
+        "./bin/with-secrets.sh:/relay/with-secrets.sh:ro",
+        "secret-files-db:/run/relay-secrets:ro"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "mysqladmin",
+          "ping",
+          "-h",
+          "localhost"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "mem_limit": "900m",
+      "entrypoint": [
+        "/bin/sh",
+        "/relay/with-secrets.sh"
+      ],
+      "depends_on": {
+        "files-db-agent": {
+          "condition": "service_healthy"
+        }
+      },
+      "restart": "unless-stopped"
+    },
+    "security-redis": {
+      "image": "redis:7.4-alpine",
+      "networks": [
+        "security"
+      ],
+      "command": [
+        "/bin/sh",
+        "/relay/start-redis.sh",
+        "security"
+      ],
+      "volumes": [
+        "security-data:/data",
+        "./bin/start-redis.sh:/relay/start-redis.sh:ro",
+        "./bin/with-secrets.sh:/relay/with-secrets.sh:ro",
+        "secret-security-redis:/run/relay-secrets:ro"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "redis-cli ping 2>&1 | grep -Eq \"^(NOAUTH|PONG)\""
+        ],
+        "interval": "3s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "tmpfs": [
+        "/tmp:size=4m,mode=1777"
+      ],
+      "mem_limit": "256m",
+      "entrypoint": [
+        "/bin/sh",
+        "/relay/with-secrets.sh"
+      ],
+      "environment": {
+        "RELAY_SECRET_KEYS": "AUTH_REDIS_PASSWORD IDENTITY_REDIS_PASSWORD FILES_REDIS_PASSWORD HEALTH_REDIS_PASSWORD",
+        "RELAY_SECRET_SERVICE": "security-redis"
+      },
+      "depends_on": {
+        "security-redis-agent": {
+          "condition": "service_healthy"
+        }
+      },
+      "restart": "unless-stopped"
+    },
+    "rate-redis": {
+      "image": "redis:7.4-alpine",
+      "networks": [
+        "rate"
+      ],
+      "command": [
+        "/bin/sh",
+        "/relay/start-redis.sh",
+        "rate"
+      ],
+      "volumes": [
+        "./bin/start-redis.sh:/relay/start-redis.sh:ro",
+        "./bin/with-secrets.sh:/relay/with-secrets.sh:ro",
+        "secret-rate-redis:/run/relay-secrets:ro"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "redis-cli ping 2>&1 | grep -Eq \"^(NOAUTH|PONG)\""
+        ],
+        "interval": "3s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "tmpfs": [
+        "/tmp:size=4m,mode=1777"
+      ],
+      "mem_limit": "256m",
+      "entrypoint": [
+        "/bin/sh",
+        "/relay/with-secrets.sh"
+      ],
+      "environment": {
+        "RELAY_SECRET_KEYS": "REDIS_PASSWORD",
+        "RELAY_SECRET_SERVICE": "rate-redis"
+      },
+      "depends_on": {
+        "rate-redis-agent": {
+          "condition": "service_healthy"
+        }
+      },
+      "restart": "unless-stopped"
+    },
+    "minio": {
+      "image": "${MINIO_IMAGE:-relay-minio-source:2025-10-15}",
+      "networks": [
+        "file-data"
+      ],
+      "command": [
+        "/usr/local/bin/minio",
+        "server",
+        "/data",
+        "--console-address",
+        ":9001"
+      ],
+      "volumes": [
+        "minio-data:/data",
+        "./bin/with-secrets.sh:/relay/with-secrets.sh:ro",
+        "secret-minio:/run/relay-secrets:ro"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-fsS",
+          "http://localhost:9000/minio/health/live"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "mem_limit": "512m",
+      "entrypoint": [
+        "/bin/sh",
+        "/relay/with-secrets.sh"
+      ],
+      "environment": {
+        "RELAY_SECRET_KEYS": "MINIO_ROOT_USER MINIO_ROOT_PASSWORD",
+        "RELAY_SECRET_SERVICE": "minio"
+      },
+      "depends_on": {
+        "minio-agent": {
+          "condition": "service_healthy"
+        }
+      },
+      "restart": "unless-stopped"
+    },
+    "auth-service": {
+      "image": "relay-auth-service:1.0.0",
+      "networks": [
+        "services",
+        "auth-data",
+        "security"
+      ],
+      "command": [
+        "java",
+        "-XX:MaxRAMPercentage=70",
+        "-jar",
+        "/app/service.jar"
+      ],
+      "environment": {
+        "DB_URL": "jdbc:mysql://auth-db:3306/auth_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC",
+        "DB_USERNAME": "auth_app",
+        "AUTH_REDIS_HOST": "security-redis",
+        "SPRING_DATA_REDIS_USERNAME": "auth",
+        "CORS_ALLOWED_ORIGINS": "http://localhost:${WEB_PORT:-23000},http://127.0.0.1:${WEB_PORT:-23000}",
+        "GOOGLE_OAUTH_CALLBACK_URI": "${GOOGLE_OAUTH_CALLBACK_URI:-http://localhost:28080/auth/google/callback}",
+        "RELAY_SECRET_KEYS": "DB_PASSWORD JWT_PUBLIC_KEY_BASE64 JWT_PRIVATE_KEY_BASE64 INTERNAL_SERVICE_TOKEN AUTH_REDIS_PASSWORD GOOGLE_OAUTH_CLIENT_ID GOOGLE_OAUTH_CLIENT_SECRET",
+        "RELAY_SECRET_SERVICE": "auth-service"
+      },
+      "depends_on": {
+        "auth-db": {
+          "condition": "service_healthy"
+        },
+        "security-redis": {
+          "condition": "service_healthy"
+        },
+        "auth-service-agent": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-fsS",
+          "http://localhost:8081/healthz"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "mem_limit": "850m",
+      "entrypoint": [
+        "/bin/sh",
+        "/relay/with-secrets.sh"
+      ],
+      "volumes": [
+        "./bin/with-secrets.sh:/relay/with-secrets.sh:ro",
+        "secret-auth-service:/run/relay-secrets:ro"
+      ],
+      "restart": "unless-stopped"
+    },
+    "identity-service": {
+      "image": "relay-identity-service:1.0.0",
+      "networks": [
+        "services",
+        "identity-data",
+        "security"
+      ],
+      "command": [
+        "java",
+        "-XX:MaxRAMPercentage=70",
+        "-jar",
+        "/app/service.jar"
+      ],
+      "environment": {
+        "DB_URL": "jdbc:mysql://identity-db:3306/identity_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC",
+        "DB_USERNAME": "identity_app",
+        "IDENTITY_REDIS_HOST": "security-redis",
+        "SPRING_DATA_REDIS_USERNAME": "identity",
+        "CORS_ALLOWED_ORIGINS": "http://localhost:${WEB_PORT:-23000},http://127.0.0.1:${WEB_PORT:-23000}",
+        "RELAY_SECRET_KEYS": "DB_PASSWORD JWT_PUBLIC_KEY_BASE64 INTERNAL_SERVICE_TOKEN IDENTITY_REDIS_PASSWORD",
+        "RELAY_SECRET_SERVICE": "identity-service"
+      },
+      "depends_on": {
+        "identity-db": {
+          "condition": "service_healthy"
+        },
+        "security-redis": {
+          "condition": "service_healthy"
+        },
+        "identity-service-agent": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-fsS",
+          "http://localhost:8082/healthz"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "mem_limit": "850m",
+      "entrypoint": [
+        "/bin/sh",
+        "/relay/with-secrets.sh"
+      ],
+      "volumes": [
+        "./bin/with-secrets.sh:/relay/with-secrets.sh:ro",
+        "secret-identity-service:/run/relay-secrets:ro"
+      ],
+      "restart": "unless-stopped"
+    },
+    "filesync": {
+      "image": "relay-file-sync-backend:microservices-1.0.0",
+      "networks": [
+        "services",
+        "file-data",
+        "security"
+      ],
+      "command": [
+        "java",
+        "-XX:MaxRAMPercentage=70",
+        "-jar",
+        "/app/service.jar"
+      ],
+      "environment": {
+        "DB_URL": "jdbc:mysql://files-db:3306/files_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC",
+        "DB_USERNAME": "files_app",
+        "REDIS_HOST": "security-redis",
+        "SPRING_DATA_REDIS_USERNAME": "filesync",
+        "MINIO_ENDPOINT": "http://minio:9000",
+        "MINIO_BUCKET": "file-sync-vault",
+        "ADMIN_SECURE_COOKIE": "${ADMIN_SECURE_COOKIE:-false}",
+        "CORS_ALLOWED_ORIGINS": "http://localhost:${WEB_PORT:-23000},http://127.0.0.1:${WEB_PORT:-23000}",
+        "RELAY_SECRET_KEYS": "DB_PASSWORD JWT_PUBLIC_KEY_BASE64 INTERNAL_SERVICE_TOKEN REDIS_PASSWORD MINIO_ACCESS_KEY MINIO_SECRET_KEY ADMIN_USERNAME ADMIN_PASSWORD",
+        "RELAY_SECRET_SERVICE": "filesync"
+      },
+      "depends_on": {
+        "files-db": {
+          "condition": "service_healthy"
+        },
+        "security-redis": {
+          "condition": "service_healthy"
+        },
+        "minio": {
+          "condition": "service_healthy"
+        },
+        "filesync-agent": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-fsS",
+          "http://localhost:8080/admin/login"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "mem_limit": "1000m",
+      "entrypoint": [
+        "/bin/sh",
+        "/relay/with-secrets.sh"
+      ],
+      "volumes": [
+        "./bin/with-secrets.sh:/relay/with-secrets.sh:ro",
+        "secret-filesync:/run/relay-secrets:ro"
+      ],
+      "restart": "unless-stopped"
+    },
+    "gateway": {
+      "image": "relay-api-gateway:1.0.0",
+      "networks": [
+        "services",
+        "rate"
+      ],
+      "command": [
+        "/usr/local/bin/gateway-entrypoint",
+        "openresty",
+        "-g",
+        "daemon off;"
+      ],
+      "environment": {
+        "GATEWAY_AUTH_UPSTREAM": "auth-service:8081",
+        "GATEWAY_IDENTITY_UPSTREAM": "identity-service:8082",
+        "GATEWAY_APP_UPSTREAM": "filesync:8080",
+        "GATEWAY_NAMESPACE": "file-sync-vault",
+        "GATEWAY_REDIS_HOST": "rate-redis",
+        "GATEWAY_CORS_ORIGINS": "http://localhost:${WEB_PORT:-23000},http://127.0.0.1:${WEB_PORT:-23000}",
+        "GATEWAY_TRUSTED_PROXY_CIDRS": "${GATEWAY_TRUSTED_PROXY_CIDRS:-}",
+        "GATEWAY_PUBLIC_SCHEME": "${GATEWAY_PUBLIC_SCHEME:-http}",
+        "RELAY_SECRET_KEYS": "GATEWAY_RATE_SECRET GATEWAY_REDIS_PASSWORD",
+        "RELAY_SECRET_SERVICE": "gateway"
+      },
+      "depends_on": {
+        "auth-service": {
+          "condition": "service_healthy"
+        },
+        "identity-service": {
+          "condition": "service_healthy"
+        },
+        "filesync": {
+          "condition": "service_healthy"
+        },
+        "rate-redis": {
+          "condition": "service_healthy"
+        },
+        "gateway-agent": {
+          "condition": "service_healthy"
+        }
+      },
+      "ports": [
+        "127.0.0.1:${API_PORT:-28080}:8080"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "wget -q -O /dev/null http://127.0.0.1:8080/gateway-health"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "mem_limit": "256m",
+      "entrypoint": [
+        "/bin/sh",
+        "/relay/with-secrets.sh"
+      ],
+      "volumes": [
+        "./bin/with-secrets.sh:/relay/with-secrets.sh:ro",
+        "secret-gateway:/run/relay-secrets:ro",
+        "./bin/gateway-proxy.inc:/etc/gateway/proxy.inc:ro"
+      ],
+      "restart": "unless-stopped"
+    },
+    "web": {
+      "image": "${WEB_IMAGE:-relay-file-sync-web:microservices-1.0.0}",
+      "networks": [
+        "web"
+      ],
+      "ports": [
+        "127.0.0.1:${WEB_PORT:-23000}:3000"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 36,
+        "start_period": "5s"
+      },
+      "restart": "unless-stopped",
+      "mem_limit": "384m"
+    }
+  },
+  "volumes": {
+    "vault-raft": {},
+    "vault-audit": {},
+    "auth-db": {},
+    "identity-db": {},
+    "files-db": {},
+    "security-data": {},
+    "minio-data": {},
+    "secret-auth-db": {
+      "driver": "local",
+      "driver_opts": {
+        "type": "tmpfs",
+        "device": "tmpfs",
+        "o": "size=2m,uid=10001,gid=10001,mode=0700"
+      }
+    },
+    "secret-identity-db": {
+      "driver": "local",
+      "driver_opts": {
+        "type": "tmpfs",
+        "device": "tmpfs",
+        "o": "size=2m,uid=10001,gid=10001,mode=0700"
+      }
+    },
+    "secret-files-db": {
+      "driver": "local",
+      "driver_opts": {
+        "type": "tmpfs",
+        "device": "tmpfs",
+        "o": "size=2m,uid=10001,gid=10001,mode=0700"
+      }
+    },
+    "secret-security-redis": {
+      "driver": "local",
+      "driver_opts": {
+        "type": "tmpfs",
+        "device": "tmpfs",
+        "o": "size=2m,uid=10001,gid=10001,mode=0700"
+      }
+    },
+    "secret-rate-redis": {
+      "driver": "local",
+      "driver_opts": {
+        "type": "tmpfs",
+        "device": "tmpfs",
+        "o": "size=2m,uid=10001,gid=10001,mode=0700"
+      }
+    },
+    "secret-minio": {
+      "driver": "local",
+      "driver_opts": {
+        "type": "tmpfs",
+        "device": "tmpfs",
+        "o": "size=2m,uid=10001,gid=10001,mode=0700"
+      }
+    },
+    "secret-auth-service": {
+      "driver": "local",
+      "driver_opts": {
+        "type": "tmpfs",
+        "device": "tmpfs",
+        "o": "size=2m,uid=10001,gid=10001,mode=0700"
+      }
+    },
+    "secret-identity-service": {
+      "driver": "local",
+      "driver_opts": {
+        "type": "tmpfs",
+        "device": "tmpfs",
+        "o": "size=2m,uid=10001,gid=10001,mode=0700"
+      }
+    },
+    "secret-filesync": {
+      "driver": "local",
+      "driver_opts": {
+        "type": "tmpfs",
+        "device": "tmpfs",
+        "o": "size=2m,uid=10001,gid=10001,mode=0700"
+      }
+    },
+    "secret-gateway": {
+      "driver": "local",
+      "driver_opts": {
+        "type": "tmpfs",
+        "device": "tmpfs",
+        "o": "size=2m,uid=10001,gid=10001,mode=0700"
+      }
+    }
+  },
+  "networks": {
+    "vault-control": {},
+    "services": {},
+    "auth-data": {
+      "internal": true
+    },
+    "identity-data": {
+      "internal": true
+    },
+    "file-data": {
+      "internal": true
+    },
+    "security": {
+      "internal": true
+    },
+    "rate": {
+      "internal": true
+    },
+    "web": {}
+  }
+}

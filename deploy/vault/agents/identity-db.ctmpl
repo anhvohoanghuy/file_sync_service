@@ -1,0 +1,4 @@
+{{ with secret "relay/data/identity-db" }}
+MYSQL_ROOT_PASSWORD={{ .Data.data.MYSQL_ROOT_PASSWORD | base64Encode }}
+MYSQL_PASSWORD={{ .Data.data.MYSQL_PASSWORD | base64Encode }}
+{{ end }}

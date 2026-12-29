@@ -48,3 +48,7 @@ client/.git.sites-deployed/
 # Local synthetic smoke artefacts
 scripts/browser-smoke.local.mjs
 browser-session-verified.png
+
+# Vault operator recovery, bootstrap and private TLS material
+deploy/vault/.runtime/
+**/*.dpapi

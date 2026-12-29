@@ -1,0 +1,4 @@
+{{ with secret "relay/data/gateway" }}
+GATEWAY_RATE_SECRET={{ .Data.data.GATEWAY_RATE_SECRET | base64Encode }}
+GATEWAY_REDIS_PASSWORD={{ .Data.data.GATEWAY_REDIS_PASSWORD | base64Encode }}
+{{ end }}

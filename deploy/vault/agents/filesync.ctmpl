@@ -1,0 +1,10 @@
+{{ with secret "relay/data/filesync" }}
+DB_PASSWORD={{ .Data.data.DB_PASSWORD | base64Encode }}
+JWT_PUBLIC_KEY_BASE64={{ .Data.data.JWT_PUBLIC_KEY_BASE64 | base64Encode }}
+INTERNAL_SERVICE_TOKEN={{ .Data.data.INTERNAL_SERVICE_TOKEN | base64Encode }}
+REDIS_PASSWORD={{ .Data.data.REDIS_PASSWORD | base64Encode }}
+MINIO_ACCESS_KEY={{ .Data.data.MINIO_ACCESS_KEY | base64Encode }}
+MINIO_SECRET_KEY={{ .Data.data.MINIO_SECRET_KEY | base64Encode }}
+ADMIN_USERNAME={{ .Data.data.ADMIN_USERNAME | base64Encode }}
+ADMIN_PASSWORD={{ .Data.data.ADMIN_PASSWORD | base64Encode }}
+{{ end }}

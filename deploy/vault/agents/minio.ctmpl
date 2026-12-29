@@ -1,0 +1,4 @@
+{{ with secret "relay/data/minio" }}
+MINIO_ROOT_USER={{ .Data.data.MINIO_ROOT_USER | base64Encode }}
+MINIO_ROOT_PASSWORD={{ .Data.data.MINIO_ROOT_PASSWORD | base64Encode }}
+{{ end }}

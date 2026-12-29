@@ -1,0 +1,6 @@
+{{ with secret "relay/data/identity-service" }}
+DB_PASSWORD={{ .Data.data.DB_PASSWORD | base64Encode }}
+JWT_PUBLIC_KEY_BASE64={{ .Data.data.JWT_PUBLIC_KEY_BASE64 | base64Encode }}
+INTERNAL_SERVICE_TOKEN={{ .Data.data.INTERNAL_SERVICE_TOKEN | base64Encode }}
+IDENTITY_REDIS_PASSWORD={{ .Data.data.IDENTITY_REDIS_PASSWORD | base64Encode }}
+{{ end }}

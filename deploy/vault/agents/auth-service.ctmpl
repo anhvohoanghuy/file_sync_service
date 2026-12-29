@@ -1,0 +1,9 @@
+{{ with secret "relay/data/auth-service" }}
+DB_PASSWORD={{ .Data.data.DB_PASSWORD | base64Encode }}
+JWT_PUBLIC_KEY_BASE64={{ .Data.data.JWT_PUBLIC_KEY_BASE64 | base64Encode }}
+JWT_PRIVATE_KEY_BASE64={{ .Data.data.JWT_PRIVATE_KEY_BASE64 | base64Encode }}
+INTERNAL_SERVICE_TOKEN={{ .Data.data.INTERNAL_SERVICE_TOKEN | base64Encode }}
+AUTH_REDIS_PASSWORD={{ .Data.data.AUTH_REDIS_PASSWORD | base64Encode }}
+GOOGLE_OAUTH_CLIENT_ID={{ .Data.data.GOOGLE_OAUTH_CLIENT_ID | base64Encode }}
+GOOGLE_OAUTH_CLIENT_SECRET={{ .Data.data.GOOGLE_OAUTH_CLIENT_SECRET | base64Encode }}
+{{ end }}
