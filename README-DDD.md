@@ -1,3 +1,5 @@
+> **Microservices branch:** see [MICROSERVICES.md](MICROSERVICES.md) for current architecture and deployment. The rest of this document records the original implementation before Auth and Identity were extracted.
+
 # Syncfile - DDD architecture and client interfaces
 
 ## Context map

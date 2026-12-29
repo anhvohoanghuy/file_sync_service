@@ -1,6 +1,6 @@
 package org.example.file_sync_service.common.exception;
 
-import io.github.anhvohoanghuy.identityauth.common.exception.*;
+import org.example.file_sync_service.common.exception.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

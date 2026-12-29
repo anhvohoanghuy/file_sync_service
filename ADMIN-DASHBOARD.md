@@ -1,3 +1,5 @@
+> **Microservices branch:** see [MICROSERVICES.md](MICROSERVICES.md) for current architecture and deployment. The rest of this document records the original implementation before Auth and Identity were extracted.
+
 # Relay operations dashboard
 
 The backend serves React at /admin, e.g. http://localhost:8080/admin, using a separate, server-only operations account. It does not rely on assigning a public user role or on the ordinary JWT. No admin registration endpoint exists.

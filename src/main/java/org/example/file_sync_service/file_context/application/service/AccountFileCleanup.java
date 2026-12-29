@@ -1,6 +1,6 @@
 package org.example.file_sync_service.file_context.application.service;
 import java.util.*;
-import org.example.file_sync_service.identity_context.application.AccountDataCleanup;
+import org.example.file_sync_service.file_context.application.port.AccountDataCleanup;
 import org.example.file_sync_service.file_context.application.port.*;
 import org.example.file_sync_service.file_context.domain.repository.ISyncedFileDomainRepository;
 import org.example.file_sync_service.file_context.domain.model.enums.FileStatus;

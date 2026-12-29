@@ -1,7 +1,7 @@
 package org.example.file_sync_service.file_context.infrastructure.repository;
 import java.util.UUID;
 import jakarta.persistence.*;
-import io.github.anhvohoanghuy.identityauth.common.exception.*;
+import org.example.file_sync_service.common.exception.*;
 import org.example.file_sync_service.file_context.application.port.PartReservationPort;
 import org.example.file_sync_service.file_context.infrastructure.entity.UploadPartReservation;
 import org.springframework.stereotype.Repository;

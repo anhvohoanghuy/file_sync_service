@@ -1,3 +1,5 @@
+> **Microservices branch:** see [MICROSERVICES.md](MICROSERVICES.md) for current architecture and deployment. The rest of this document records the original implementation before Auth and Identity were extracted.
+
 # Shared Identity / Auth 1.1.0
 
 Maven dependency: io.github.anhvohoanghuy:identity-auth-spring:1.1.0.

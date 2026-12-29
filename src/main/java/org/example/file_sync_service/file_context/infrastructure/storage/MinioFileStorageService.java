@@ -1,6 +1,6 @@
 package org.example.file_sync_service.file_context.infrastructure.storage;
 
-import io.github.anhvohoanghuy.identityauth.common.exception.ErrorType;
+import org.example.file_sync_service.common.exception.ErrorType;
 
 import io.minio.ComposeObjectArgs;
 import io.minio.CopyObjectArgs;
@@ -21,7 +21,7 @@ import java.io.InputStream;
 import java.security.MessageDigest;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import io.github.anhvohoanghuy.identityauth.common.exception.AppException;
+import org.example.file_sync_service.common.exception.AppException;
 import org.example.file_sync_service.config.MinioProperties;
 import org.example.file_sync_service.file_context.application.port.IFileStorageService;
 

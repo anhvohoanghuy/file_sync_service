@@ -3,7 +3,7 @@ import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.locks.*;
 import java.util.function.Supplier;
-import io.github.anhvohoanghuy.identityauth.common.exception.*;
+import org.example.file_sync_service.common.exception.*;
 import org.springframework.stereotype.Component;
 /** Bounded single-instance coordination: distinct parts may write concurrently;
  * finalization/abort waits for in-flight parts; same-part retries serialize.

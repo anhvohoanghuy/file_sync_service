@@ -11,7 +11,8 @@ class ArchitectureBoundaryTest {
     String path=root.relativize(p).toString().replace('\\','/');String s=Files.readString(p);
     if(path.contains("/domain/"))assertThat(s).as(path).doesNotContain("import org.springframework.","import jakarta.persistence.",".infrastructure.",".presentation.",".application.");
     if(path.contains("/application/"))assertThat(s).as(path).doesNotContain(".infrastructure.",".presentation.","import jakarta.persistence.","import org.springframework.http.");
-    if(path.startsWith("auth/application/"))assertThat(s).as(path).doesNotContain("identity_context.domain.","identity_context.infrastructure.");
+    assertThat(path).doesNotStartWith("auth/").doesNotStartWith("identity_context/");
+    assertThat(s).as(path).doesNotContain("io.github.anhvohoanghuy.identityauth.","identity_context.infrastructure.");
    }
   }
  }

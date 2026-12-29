@@ -1,3 +1,5 @@
+> **Microservices branch:** see [MICROSERVICES.md](MICROSERVICES.md) for current architecture and deployment. The rest of this document records the original implementation before Auth and Identity were extracted.
+
 # Google identity (File Sync)
 
 Server-side OAuth 2.0 authorization code flow. Existing local accounts, file ownership UUIDs, internal access/refresh tokens and shared Identity/Auth module are unchanged. Old frontend credential endpoints are no longer supported.

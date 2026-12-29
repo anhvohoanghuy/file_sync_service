@@ -44,3 +44,7 @@ client/.git.sites-deployed/
 **/.env
 **/.env.*
 !**/.env.example
+
+# Local synthetic smoke artefacts
+scripts/browser-smoke.local.mjs
+browser-session-verified.png

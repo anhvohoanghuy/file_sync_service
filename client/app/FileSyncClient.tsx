@@ -13,6 +13,8 @@ import { getDeviceId } from "./deviceIdentity";
 function deviceIdForRequest() { return getDeviceId(localStorage, () => crypto.randomUUID()); }
 
 type AuthTokens = AuthSession;
+type DeviceSession = { sessionId:string; deviceId:string; expiry:string; lastUsed:string };
+const DEFAULT_API_BASE = process.env.NEXT_PUBLIC_FILE_SYNC_API || "http://localhost:18080";
 
 type UploadStatus = "ready" | "uploading" | "finishing" | "cancelling" | "completed" | "failed" | "cancelled";
 
@@ -62,13 +64,17 @@ function statusLabel(status: UploadStatus) {
 
 export function FileSyncClient() {
   const [tokens, setTokens] = useState<AuthTokens | null>(null);
-  const [apiBase, setApiBase] = useState("http://localhost:8080");
+  const [apiBase, setApiBase] = useState(DEFAULT_API_BASE);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [sessionsOpen,setSessionsOpen]=useState(false);
+  const [devices,setDevices]=useState<DeviceSession[]>([]);
+  const [sessionsError,setSessionsError]=useState("");
+  const [sessionsBusy,setSessionsBusy]=useState(false);
   const [linkOpen,setLinkOpen]=useState(false); const [linkPassword,setLinkPassword]=useState(""); const [linkStatus,setLinkStatus]=useState("");
   const [folder, setFolder] = useState("Documents");
   const [items, setItems] = useState<UploadItem[]>([]);
@@ -90,7 +96,7 @@ export function FileSyncClient() {
       tokensRef.current = null;
       setTokens(null);
       setItems([]); setView("files"); cancelledRef.current.clear();
-      setLinkOpen(false); setLinkPassword(""); setLinkStatus("");
+      setLinkOpen(false); setLinkPassword(""); setLinkStatus(""); setSessionsOpen(false);setDevices([]);
     };
     function storageChanged(event: StorageEvent) {
       if (event.key !== TOKEN_KEY && event.key !== null) return;
@@ -102,7 +108,7 @@ export function FileSyncClient() {
       } else clearLocal();
     }
     window.addEventListener("storage", storageChanged);
-    void initializeSession(localStorage, navigator.locks, "http://localhost:8080").then(saved => {
+    void initializeSession(localStorage, navigator.locks, DEFAULT_API_BASE).then(saved => {
       if (!mounted) return;
       if (saved && !tokensRef.current) { tokensRef.current = saved; setTokens(saved); }
       const savedApi = saved?.backend || localStorage.getItem(API_KEY);
@@ -254,11 +260,41 @@ export function FileSyncClient() {
     setLinkPassword("");setLinkStatus("Đã liên kết Google, giữ nguyên tài khoản và dữ liệu.");
   }
 
+  async function loadDevices(){
+    const current=tokensRef.current;
+    if(!current)return;
+    setSessionsBusy(true);setSessionsError("");
+    try {
+      const result=await parseResponse<DeviceSession[]>(await apiFetch("/auth/sessions",{},true,current));
+      if(sameSession(tokensRef.current,current)){setDevices(result);setSessionsOpen(true);}
+    }catch(e){if(sameSession(tokensRef.current,current))setSessionsError(e instanceof Error?e.message:"Không thể tải danh sách thiết bị");}
+    finally{setSessionsBusy(false);}
+  }
+
+  async function revokeDevice(deviceId?:string){
+    if(activeRef.current.size || queueRef.current || sessionsBusy)return;
+    const current=tokensRef.current;
+    if(!current)return;
+    if(!window.confirm(deviceId?"Đăng xuất thiết bị này?":"Đăng xuất tất cả thiết bị?"))return;
+    setSessionsBusy(true);setSessionsError("");
+    try{
+      const path=deviceId?"/auth/logout-device":"/auth/logout-all";
+      const response=await apiFetch(path,{method:"POST",...(deviceId?{headers:{"Content-Type":"application/json"},body:JSON.stringify({deviceId})}:{})},true,current);
+      await parseResponse<void>(response);
+      if(!sameSession(tokensRef.current,current))return;
+      if(!deviceId||deviceId===deviceIdForRequest()){
+        await removeSession(localStorage,navigator.locks,current,async()=>{});
+        if(sameSession(tokensRef.current,current)){tokensRef.current=null;setTokens(null);setAuthMode("login");setItems([]);setView("files");setLinkOpen(false);setSessionsOpen(false);setDevices([]);}
+      }else await loadDevices();
+    }catch(e){if(sameSession(tokensRef.current,current))setSessionsError(e instanceof Error?e.message:"Không thể thu hồi phiên");}
+    finally{setSessionsBusy(false);}
+  }
+
   async function logout() {
     if (activeRef.current.size || queueRef.current) return;
     const current = tokensRef.current;
-    setItems([]); setView("files"); cancelledRef.current.clear(); setLinkOpen(false);setLinkPassword("");setLinkStatus("");
-    setTokens(null);
+    setItems([]); setView("files"); cancelledRef.current.clear(); setLinkOpen(false);setLinkPassword("");setLinkStatus("");setSessionsOpen(false);setDevices([]);
+    setTokens(null);setAuthMode("login");
     tokensRef.current = null;
     if (!current?.refreshToken) return;
     try {
@@ -475,6 +511,16 @@ export function FileSyncClient() {
           <div className={`connection ${catalog.status}`}><i />{catalog.status === "connected" ? "API đã kết nối" : catalog.status === "error" ? "API chưa sẵn sàng" : "Đang kiểm tra API"}</div>
           <button className="text-button" type="button" onClick={()=>{setLinkOpen(v=>!v);setLinkPassword("");setLinkStatus("");}}>Tài khoản Google</button>
           {linkOpen&&<div className="google-link"><label>Mật khẩu hiện tại<input type="password" autoComplete="current-password" value={linkPassword} onChange={e=>setLinkPassword(e.target.value)}/></label><GoogleAuthButton base={cleanApiBase(apiBase)} disabled={!linkPassword} mode="link" onAuthorize={googleLink} onError={setLinkStatus}/>{linkStatus&&<p role="status">{linkStatus}</p>}</div>}
+          <button className="text-button" disabled={sessionsBusy} type="button" onClick={()=>{if(sessionsOpen)setSessionsOpen(false);else void loadDevices();}}>Phiên đăng nhập</button>
+          {sessionsOpen&&<div className="google-link">
+            {devices.length===0&&<p>Không có phiên hoạt động.</p>}
+            {devices.map(d=><div key={d.sessionId} style={{borderBottom:"1px solid var(--border)",padding:"6px 0",overflowWrap:"anywhere"}}>
+              <small>{d.deviceId===deviceIdForRequest()?"Thiết bị này":d.deviceId}</small>
+              <button className="text-button" disabled={sessionsBusy||queueBusy} onClick={()=>void revokeDevice(d.deviceId)}>Đăng xuất thiết bị</button>
+            </div>)}
+            <button className="text-button" disabled={sessionsBusy||queueBusy} onClick={()=>void revokeDevice()}>Đăng xuất tất cả thiết bị</button>
+          </div>}
+          {sessionsError&&<p role="alert">{sessionsError}</p>}
           <button className="logout-button" onClick={logout} disabled={queueBusy || items.some((item) => ["uploading","finishing","cancelling"].includes(item.status))}>Đăng xuất <span>→</span></button>
         </div>
       </aside>

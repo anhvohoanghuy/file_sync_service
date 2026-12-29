@@ -16,7 +16,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
-import io.github.anhvohoanghuy.identityauth.auth.infrastructure.security.JwtAuthenticationFilter;
+import org.example.file_sync_service.security.JwtAuthenticationFilter;
 @Configuration
 public class AdminSecurityConfig {
  @Bean @Order(1) public SecurityFilterChain adminChain(HttpSecurity http,
@@ -41,16 +41,16 @@ public class AdminSecurityConfig {
  }
  private static final class Credentials implements AuthenticationProvider{
   private final String user,hash;private final BCryptPasswordEncoder encoder=new BCryptPasswordEncoder(12);
-  private Instant window=Instant.EPOCH;private int failures;
+
   Credentials(String user,String password){this.user=user;this.hash=encoder.encode(password);}
-  @Override public synchronized Authentication authenticate(Authentication a){
-   Instant now=Instant.now();if(now.isAfter(window.plusSeconds(60))){window=now;failures=0;}
-   if(failures>=8)throw new BadCredentialsException("Invalid credentials or temporarily limited");
+  @Override public Authentication authenticate(Authentication a){
+
+
    String name=a.getName(),raw=a.getCredentials()==null?"":a.getCredentials().toString();
    boolean usernameOk=MessageDigest.isEqual(user.getBytes(StandardCharsets.UTF_8),name.getBytes(StandardCharsets.UTF_8));
    boolean passwordOk=raw.getBytes(StandardCharsets.UTF_8).length<=72&&encoder.matches(raw,hash);
-   if(!usernameOk||!passwordOk){failures++;throw new BadCredentialsException("Invalid credentials or temporarily limited");}
-   failures=0;return UsernamePasswordAuthenticationToken.authenticated(user,null,List.of(new SimpleGrantedAuthority("ROLE_OPS_ADMIN")));
+   if(!usernameOk||!passwordOk){throw new BadCredentialsException("Invalid credentials or temporarily limited");}
+   return UsernamePasswordAuthenticationToken.authenticated(user,null,List.of(new SimpleGrantedAuthority("ROLE_OPS_ADMIN")));
   }
   @Override public boolean supports(Class<?> t){return UsernamePasswordAuthenticationToken.class.isAssignableFrom(t);}
  }

@@ -4,8 +4,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import io.github.anhvohoanghuy.identityauth.common.exception.AppException;
-import io.github.anhvohoanghuy.identityauth.common.exception.ErrorType;
+import org.example.file_sync_service.common.exception.AppException;
+import org.example.file_sync_service.common.exception.ErrorType;
 import org.example.file_sync_service.file_context.application.dto.*;
 import org.example.file_sync_service.file_context.application.port.IFileStorageService;
 import org.example.file_sync_service.file_context.application.port.UploadTimeoutPort;
@@ -23,11 +23,12 @@ public class FileService {
  private final UploadTimeoutPort timeout;
  private final org.example.file_sync_service.file_context.application.port.UploadAdmissionPolicy admission;
  private final UploadOperationGate uploadGate;
+  private final OwnerQuotaLocks quotaLocks;
  private final org.example.file_sync_service.file_context.application.port.PartReservationPort reservations;
  private final org.springframework.transaction.PlatformTransactionManager transactions;
- private final org.example.file_sync_service.identity_context.application.AccountTransfers transfers;
+ private final org.example.file_sync_service.file_context.application.service.AccountTransfers transfers;
  public UploadInitiationResponse initiateMultipartUpload(UUID userId,String deviceId,UploadRequest request){
-  try(var lease=transfers.enter(userId)){return tx().execute(ignored->{lease.check();return initiateInside(userId,deviceId,request);});}
+  try(var lease=transfers.enter(userId)){return quotaLocks.with(userId,()->tx().execute(ignored->{lease.check();return initiateInside(userId,deviceId,request);}));}
  }
  private UploadInitiationResponse initiateInside(UUID userId,String deviceId,UploadRequest request){
   required(userId,"USER_ID_REQUIRED");
@@ -79,7 +80,7 @@ public class FileService {
   });
   }
  }
- private UploadCompletionResponse completeInside(UUID userId,UUID id,CompleteUploadRequest request,org.example.file_sync_service.identity_context.application.AccountTransfers.Lease lease){
+ private UploadCompletionResponse completeInside(UUID userId,UUID id,CompleteUploadRequest request,org.example.file_sync_service.file_context.application.service.AccountTransfers.Lease lease){
 
   if(request==null||request.partNumbers()==null)throw bad("PARTS_REQUIRED","Part numbers are required");
   SyncedFile file=ownedForUpdate(userId,id);

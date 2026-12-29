@@ -1,3 +1,5 @@
+> **Microservices branch:** see [MICROSERVICES.md](MICROSERVICES.md) for current architecture and deployment. The rest of this document records the original implementation before Auth and Identity were extracted.
+
 # Multipart concurrent upload
 
 Web uses 8 MiB parts (adaptive for huge files), up to four concurrent requests per file. Small files use one request, zero-byte files none. UI shows confirmed bytes, completed parts/active lanes and colored segments; groups of parts for files with over 40 chunks. Active color means request in flight, not a measured byte percentage. Desktop previously had four concurrent 20 MiB parts, now exposes actual transient per-part progress from its worker.

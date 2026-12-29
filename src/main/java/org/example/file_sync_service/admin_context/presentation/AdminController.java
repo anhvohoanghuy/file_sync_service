@@ -30,14 +30,14 @@ public class AdminController{
  @GetMapping("/admin/api/audit") public List<AdminReadModel.Audit> audit(){return service.audit();}
  @GetMapping("/admin/api/health") public List<AdminHealthPort.Status> health(){return health.check();}
  @PutMapping("/admin/api/users/{id}/policy") public ResponseEntity<?> policy(@PathVariable UUID id,@RequestBody PolicyRequest r,Authentication admin){
-  if(r.locked()==null)throw new io.github.anhvohoanghuy.identityauth.common.exception.AppException("INVALID_POLICY","locked required",io.github.anhvohoanghuy.identityauth.common.exception.ErrorType.BAD_REQUEST);
+  if(r.locked()==null)throw new org.example.file_sync_service.common.exception.AppException("INVALID_POLICY","locked required",org.example.file_sync_service.common.exception.ErrorType.BAD_REQUEST);
   var state=service.update(id,r.locked(),r.quotaBytes(),admin.getName());return state.drainPending()?ResponseEntity.accepted().body(state):ResponseEntity.noContent().build();
  }
- @DeleteMapping("/admin/api/users/{id}") public ResponseEntity<org.example.file_sync_service.identity_context.domain.AccountLifecycle> deleteAccount(@PathVariable UUID id,@RequestParam String confirm,Authentication admin){
-  if(!id.toString().equals(confirm))throw new io.github.anhvohoanghuy.identityauth.common.exception.AppException("CONFIRM_REQUIRED","Confirm the exact account UUID",io.github.anhvohoanghuy.identityauth.common.exception.ErrorType.BAD_REQUEST);
+ @DeleteMapping("/admin/api/users/{id}") public ResponseEntity<org.example.file_sync_service.account.application.AccountDirectory.State> deleteAccount(@PathVariable UUID id,@RequestParam String confirm,Authentication admin){
+  if(!id.toString().equals(confirm))throw new org.example.file_sync_service.common.exception.AppException("CONFIRM_REQUIRED","Confirm the exact account UUID",org.example.file_sync_service.common.exception.ErrorType.BAD_REQUEST);
   return ResponseEntity.accepted().body(service.requestDeletion(id,admin.getName()));
  }
- @PostMapping("/admin/api/users/{id}/cancel-delete") public ResponseEntity<org.example.file_sync_service.identity_context.domain.AccountLifecycle> cancelDeletion(@PathVariable UUID id,Authentication admin){return ResponseEntity.ok(service.cancelDeletion(id,admin.getName()));}
+ @PostMapping("/admin/api/users/{id}/cancel-delete") public ResponseEntity<org.example.file_sync_service.account.application.AccountDirectory.State> cancelDeletion(@PathVariable UUID id,Authentication admin){return ResponseEntity.ok(service.cancelDeletion(id,admin.getName()));}
  @PostMapping("/admin/api/users/{id}/revoke") public ResponseEntity<Void> revoke(@PathVariable UUID id,Authentication admin){service.revoke(id,admin.getName());return ResponseEntity.noContent().build();}
  private String hidden(CsrfToken t){return "<input type='hidden' name='"+esc(t.getParameterName())+"' value='"+esc(t.getToken())+"'>";}
  private String esc(String s){return HtmlUtils.htmlEscape(s);}

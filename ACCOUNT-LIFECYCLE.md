@@ -1,3 +1,5 @@
+> **Microservices branch:** see [MICROSERVICES.md](MICROSERVICES.md) for current architecture and deployment. The rest of this document records the original implementation before Auth and Identity were extracted.
+
 # Identity account lifecycle (File Sync)
 
 The File Sync-specific identity_context owns lifecycle, not the shared authentication library or admin UI. Shared user UUID, credentials and JWT/refresh contracts remain compatible; the policy-aware IdentityAccess adapter denies all non-active states. Existing admin locked users are read as LOCKED, never auto-scheduled for deletion.

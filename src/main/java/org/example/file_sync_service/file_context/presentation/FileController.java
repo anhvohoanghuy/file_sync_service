@@ -1,14 +1,14 @@
 package org.example.file_sync_service.file_context.presentation;
 
-import io.github.anhvohoanghuy.identityauth.common.exception.ErrorType;
+import org.example.file_sync_service.common.exception.ErrorType;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import io.github.anhvohoanghuy.identityauth.auth.infrastructure.security.CustomUserDetails;
-import io.github.anhvohoanghuy.identityauth.common.exception.AppException;
+import org.example.file_sync_service.security.FilePrincipal;
+import org.example.file_sync_service.common.exception.AppException;
 import org.example.file_sync_service.file_context.application.dto.CompleteUploadRequest;
 import org.example.file_sync_service.file_context.application.dto.UploadCompletionResponse;
 import org.example.file_sync_service.file_context.application.dto.UploadInitiationResponse;
@@ -41,7 +41,7 @@ public class FileController {
 
   @PostMapping
   public UploadInitiationResponse initiate(
-      @AuthenticationPrincipal CustomUserDetails principal,
+      @AuthenticationPrincipal FilePrincipal principal,
       @RequestHeader("X-Device-Id") String deviceId,
       @RequestBody UploadRequest request) {
     return fileService.initiateMultipartUpload(requireUserId(principal), deviceId, request);
@@ -51,7 +51,7 @@ public class FileController {
       path = "/{fileUploadId}/parts/{partNumber}",
       consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE)
   public UploadPartResponse uploadPart(
-      @AuthenticationPrincipal CustomUserDetails principal,
+      @AuthenticationPrincipal FilePrincipal principal,
       @PathVariable UUID fileUploadId,
       @PathVariable int partNumber,
       HttpServletRequest request) {
@@ -74,7 +74,7 @@ public class FileController {
 
   @PostMapping("/{fileUploadId}/complete")
   public UploadCompletionResponse complete(
-      @AuthenticationPrincipal CustomUserDetails principal,
+      @AuthenticationPrincipal FilePrincipal principal,
       @PathVariable UUID fileUploadId,
       @RequestBody CompleteUploadRequest request) {
     return fileService.completeMultipartUpload(requireUserId(principal), fileUploadId, request);
@@ -82,13 +82,13 @@ public class FileController {
 
   @PostMapping("/{fileUploadId}/abort")
   public ResponseEntity<Void> abort(
-      @AuthenticationPrincipal CustomUserDetails principal,
+      @AuthenticationPrincipal FilePrincipal principal,
       @PathVariable UUID fileUploadId) {
     fileService.abortMultipartUpload(requireUserId(principal), fileUploadId);
     return ResponseEntity.noContent().build();
   }
 
-  private UUID requireUserId(CustomUserDetails principal) {
+  private UUID requireUserId(FilePrincipal principal) {
     if (principal == null) {
       throw new AppException(
           "UNAUTHENTICATED", "Authentication is required", ErrorType.UNAUTHORIZED);

@@ -1,17 +1,27 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { fileURLToPath } from "node:url";
 
 async function render() {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
-  const { default: worker } = await import(workerUrl.href);
-
-  return worker.fetch(
-    new Request("http://localhost/", { headers: { accept: "text/html" } }),
-    { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
-    { waitUntil() {}, passThroughOnException() {} },
-  );
+  const srv=createServer();
+  await new Promise(resolve=>srv.listen(0,"127.0.0.1",resolve));
+  const port=srv.address().port;
+  await new Promise(resolve=>srv.close(resolve));
+  const cwd=fileURLToPath(new URL("..",import.meta.url));
+  const child=spawn(process.execPath,[fileURLToPath(new URL("../node_modules/vinext/dist/cli.js",import.meta.url)),"start","--hostname","127.0.0.1","--port",String(port)],{cwd,stdio:"ignore",windowsHide:true});
+  try {
+    for(let i=0;i<60;i++){
+      try {
+        const r=await fetch("http://127.0.0.1:"+port+"/",{headers:{accept:"text/html"}});
+        const body=await r.text();
+        return new Response(body,{status:r.status,headers:r.headers});
+      }catch(e){if(child.exitCode!==null)throw new Error("Production server exited");await new Promise(r=>setTimeout(r,250));}
+    }
+    throw new Error("Production server did not start");
+  }finally {child.kill();}
 }
 
 test("server-renders the Relay authentication experience", async () => {
@@ -24,7 +34,7 @@ test("server-renders the Relay authentication experience", async () => {
   assert.match(html, /<title>Relay — File Sync<\/title>/i);
   assert.match(html, /File của bạn/);
   assert.match(html, /Đăng nhập để đồng bộ/);
-  assert.match(html, /http:\/\/localhost:8080/);
+  assert.match(html, /http:\/\/localhost:18080/);
   assert.match(html, /og:image/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape|react-loading-skeleton/i);
 });

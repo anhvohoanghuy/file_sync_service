@@ -9,6 +9,6 @@ public interface AdminReadModel {
  record Upload(UUID id,UUID userId,String status,long bytes,Instant updatedAt){}
  record Audit(String actor,String action,UUID userId,String detail,Instant at){}
  Summary summary(); UserPage users(String search,int page,int size); List<Upload> uploads(); List<Audit> audit();
- AdminUserPolicy policy(UUID id); void lockUser(UUID id); void savePolicy(AdminUserPolicy p);
+ AdminUserPolicy policy(UUID id); void savePolicy(AdminUserPolicy p);
  long reservedBytes(UUID id); void appendAudit(String actor,String action,UUID id,String detail);
 }

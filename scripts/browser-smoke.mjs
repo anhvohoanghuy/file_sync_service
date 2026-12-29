@@ -1,0 +1,38 @@
+import {pathToFileURL} from "node:url";
+const {chromium}=await import(process.env.PLAYWRIGHT_CORE_MODULE?pathToFileURL(process.env.PLAYWRIGHT_CORE_MODULE).href:"playwright-core");
+import assert from "node:assert/strict";
+import {randomBytes} from "node:crypto";
+const web=process.env.WEB_URL||"http://localhost:13000";
+const user="webmicro"+Date.now(),password=randomBytes(24).toString("hex");
+const browser=await chromium.launch({...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{}),headless:true});
+const main=await browser.newContext({viewport:{width:1440,height:1000}});
+const other=await browser.newContext({viewport:{width:1440,height:1000}});
+try{
+ const a=await main.newPage(),b=await other.newPage();
+ a.on("dialog",d=>void d.accept());a.on("response",r=>{if(r.url().includes("/auth/logout"))console.log(new URL(r.url()).pathname,r.status())});
+ await a.goto(web,{waitUntil:"networkidle"});
+ await a.getByRole("button",{name:"Chưa có tài khoản? Đăng ký"}).click();
+ await a.getByLabel("Tên đăng nhập").fill(user);
+ await a.getByLabel("Email",{exact:true}).fill(user+"@example.test");
+ await a.getByLabel("Mật khẩu",{exact:true}).fill(password);
+ await a.getByRole("button",{name:"Tạo tài khoản",exact:true}).click();
+ await a.getByText("API đã kết nối").waitFor({timeout:30000});
+ await b.goto(web,{waitUntil:"networkidle"});
+ await b.getByLabel("Tên đăng nhập").fill(user);
+ await b.getByLabel("Mật khẩu",{exact:true}).fill(password);
+ const login=b.getByRole("button",{name:"Đăng nhập",exact:true});
+ await login.click();await b.getByText("API đã kết nối").waitFor({timeout:30000});
+ const idA=await a.evaluate(()=>localStorage.getItem("relay.deviceId")),idB=await b.evaluate(()=>localStorage.getItem("relay.deviceId"));
+ assert.notEqual(idA,idB);
+ await a.getByRole("button",{name:"Phiên đăng nhập",exact:true}).click();
+ await a.getByText(idB,{exact:true}).waitFor({timeout:15000});
+ assert.equal(await a.getByRole("button",{name:"Đăng xuất thiết bị",exact:true}).count(),2);
+ await a.getByText(idB,{exact:true}).locator("..").getByRole("button",{name:"Đăng xuất thiết bị"}).click();
+ await a.getByText(idB,{exact:true}).waitFor({state:"detached",timeout:15000});
+ await a.getByText("Thiết bị này",{exact:true}).waitFor();
+ assert.equal(await a.getByRole("button",{name:"Đăng xuất thiết bị",exact:true}).count(),1);
+ if(process.env.SCREENSHOT_PATH)await a.screenshot({path:process.env.SCREENSHOT_PATH,fullPage:true});
+ await a.getByRole("button",{name:"Đăng xuất tất cả thiết bị",exact:true}).click();
+ await a.getByText("Đăng nhập để đồng bộ").waitFor({timeout:15000});
+ console.log("BROWSER PASS: two real device sessions, revoke one, then all");
+}finally{await main.close();await other.close();await browser.close();}
